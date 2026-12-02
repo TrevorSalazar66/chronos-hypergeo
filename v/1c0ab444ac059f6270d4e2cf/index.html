@@ -752,13 +752,27 @@
     const state = {
       mode: 2,
 
-      // Modo 1: Bulk 5D & Árvore de Monólitos
+      // Modo 1: Bulk 5D & Árvore de Monólitos (Simulação Cósmica Dinâmica)
       m1: {
         selectedCard: 'schwinger',
+        selectedNodeId: 1,
         simPuro: false,
         simTravessia: false,
         travessiaT: 0,
-        hotspots: []
+        hotspots: [],
+        // Cronômetro e Leis Físicas Dinâmicas
+        running: true,
+        speed: 1.0,
+        cosmicTime: 0,          // Gyr (Bilhões de anos simulados)
+        spinTorsion: 0.72,      // Einstein-Cartan (força do rebote)
+        schwingerYield: 0.65,   // Produção de matéria / taxa de ramificação
+        chaosForce: 0.55,       // Intensidade da distorção da Criatura 5D
+        horizonRigidity: 0.60,  // Rigidez do Horizonte de Eventos
+        chaosAngleDeg: 35,      // Direção do vetor de maré 5D
+        chaosPattern: 'mare',   // 'mare' | 'torcao' | 'compressao' | 'pulso'
+        spawnCooldown: 0,
+        nextId: 1,
+        nodes: []
       },
 
       // Modo 2: Topologias 4D & Geometrias Unificadas
@@ -920,20 +934,16 @@
        MATEMÁTICA 4D -> 3D -> 2D (ROTAÇÃO REAL EM MATRIZ 4D)
        ========================================================================== */
     function rotate4DTo3D(x, y, z, w, wAngleRad) {
-      // Rotação simultânea nos planos XW, ZW e YW para deformação 4D autêntica
-      const c1 = Math.cos(wAngleRad), s1 = Math.sin(wAngleRad);
-      const x1 = x * c1 - w * s1;
-      const w1 = x * s1 + w * c1;
+      // Rotação ortogonal SO(4) estritamente periódica em 360° (2π) nos planos XW, ZW e YW
+      const c = Math.cos(wAngleRad), s = Math.sin(wAngleRad);
+      const x1 = x * c - w * s;
+      const w1 = x * s + w * c;
 
-      const b = wAngleRad * 0.65;
-      const c2 = Math.cos(b), s2 = Math.sin(b);
-      const z1 = z * c2 - w1 * s2;
-      const w2 = z * s2 + w1 * c2;
+      const z1 = z * c - w1 * s;
+      const w2 = z * s + w1 * c;
 
-      const g = wAngleRad * 0.35;
-      const c3 = Math.cos(g), s3 = Math.sin(g);
-      const y1 = y * c3 - w2 * s3;
-      const w3 = y * s3 + w2 * c3;
+      const y1 = y * c - w2 * s;
+      const w3 = y * s + w2 * c;
 
       // Projeção perspectiva 4D -> 3D
       const d4 = 3.2;
@@ -1003,178 +1013,348 @@
     /* ==========================================================================
        MODO 1: BULK 5D & ÁRVORE DE MONÓLITOS
        ========================================================================== */
-    function drawMonolithCone(cx, cy, cz, length, maxR, tiltZ, colorMain, isFractured, rings = 9) {
-      const cosT = Math.cos(tiltZ), sinT = Math.sin(tiltZ);
+    /* ==========================================================================
+       MODO 1: SIMULAÇÃO CÓSMICA DINÂMICA — ÁRVORE 5D & DISTORÇÃO DO CAOS
+       ========================================================================== */
+    function resetCosmicTree() {
+      const m1 = state.m1;
+      m1.cosmicTime = 0;
+      m1.spawnCooldown = 1.4;
+      m1.nextId = 2;
+      m1.selectedNodeId = 1;
+      m1.nodes = [{
+        id: 1,
+        parentId: null,
+        gen: 0,
+        bornAt: 0,
+        growth: 0.12,        // 0..1 expansão do Monólito após o Big Bounce
+        bhPos: { x: -205, y: 0, z: 0 },
+        wbPos: { x: -135, y: 0, z: 0 },
+        center: { x: -48, y: 0, z: 0 },
+        length: 148,
+        maxR: 46,
+        tiltY: 0,
+        tiltZ: 0.06,
+        horizonIntegrity: 100,
+        distortion: 0,
+        fractured: false,
+        children: 0,
+        seed: 1.37
+      }];
+    }
+
+    function spawnChildMonolith(forcedParentId = null) {
+      const m1 = state.m1;
+      if (m1.nodes.length >= 18) return false;
+      const eligible = m1.nodes.filter(n => n.growth > 0.62 && n.gen < 4 && n.children < 3);
+      if (eligible.length === 0) return false;
+      let parent = forcedParentId ? eligible.find(n => n.id === forcedParentId) : null;
+      if (!parent) parent = eligible[Math.floor(Math.random() * eligible.length)];
+
+      const childIdx = parent.children;
+      parent.children += 1;
+      const spreadSign = childIdx === 0 ? -1 : (childIdx === 1 ? 1 : (Math.random() > 0.5 ? 0.5 : -0.5));
+      const yaw = (childIdx - 0.8) * 0.65 + (Math.random() - 0.5) * 0.4;
+      const pitch = spreadSign * (0.45 + Math.random() * 0.32);
+
+      // Buraco negro nasce no interior do Monólito pai
+      const bhPos = {
+        x: parent.center.x + parent.length * 0.34,
+        y: parent.center.y + spreadSign * parent.maxR * 0.52,
+        z: parent.center.z + (Math.random() - 0.5) * parent.maxR * 0.7
+      };
+      // Ponte de Einstein-Rosen perfura o Bulk 5D até o Buraco Branco
+      const bridgeLen = 46 + m1.spinTorsion * 28;
+      const wbPos = {
+        x: bhPos.x + Math.cos(pitch) * bridgeLen,
+        y: bhPos.y + Math.sin(pitch) * bridgeLen * 1.15,
+        z: bhPos.z + Math.sin(yaw) * bridgeLen * 0.95
+      };
+      const scaleGen = Math.pow(0.82, parent.gen + 1);
+      const length = (128 + m1.spinTorsion * 54) * scaleGen;
+      const maxR = (38 + m1.schwingerYield * 22) * scaleGen;
+      const center = {
+        x: wbPos.x + Math.cos(pitch) * (length * 0.52),
+        y: wbPos.y + Math.sin(pitch) * (length * 0.52),
+        z: wbPos.z + Math.sin(yaw) * (length * 0.36)
+      };
+
+      const newNode = {
+        id: m1.nextId++,
+        parentId: parent.id,
+        gen: parent.gen + 1,
+        bornAt: m1.cosmicTime,
+        growth: 0.04,
+        bhPos,
+        wbPos,
+        center,
+        length,
+        maxR,
+        tiltY: yaw * 0.35,
+        tiltZ: pitch * 0.65,
+        horizonIntegrity: 100,
+        distortion: 0,
+        fractured: false,
+        children: 0,
+        seed: Math.random() * 10 + m1.nextId
+      };
+      m1.nodes.push(newNode);
+      return true;
+    }
+
+    function applyChaosDistortion(x, y, z, gen, seed) {
+      const m1 = state.m1;
+      const force = m1.chaosForce;
+      if (force <= 0.01) return { x, y, z };
+
+      const ang = (m1.chaosAngleDeg * Math.PI) / 180;
+      const dirX = Math.cos(ang), dirY = Math.sin(ang);
+      const depth = 0.45 + gen * 0.35;
+      const mag = force * 44 * depth;
+
+      if (m1.chaosPattern === 'mare') {
+        // Maré Direcional 5D: enverga todos os ramos na direção do polo da Criatura
+        const bend = Math.pow(Math.max(0, (x + 220) / 360), 1.35);
+        return {
+          x: x + dirX * mag * bend * 0.65,
+          y: y + dirY * mag * bend * 1.35 + Math.sin(animTime * 1.4 + seed) * force * 5,
+          z: z + Math.sin(ang + x * 0.008) * mag * 0.55
+        };
+      } else if (m1.chaosPattern === 'torcao') {
+        // Torção Helicoidal: torce o espaço 4D ao redor do eixo X
+        const tw = ((x + 200) * 0.0075 + animTime * 0.55) * force * 1.9 + ang * 0.5;
+        const ct = Math.cos(tw), st = Math.sin(tw);
+        return {
+          x,
+          y: y * ct - z * st,
+          z: y * st + z * ct
+        };
+      } else if (m1.chaosPattern === 'compressao') {
+        // Compressão Isotrópica: esmaga os horizontes em direção ao núcleo
+        const shrink = 1 - force * 0.32 * (0.6 + 0.4 * Math.sin(animTime * 2 + seed));
+        return { x: x * shrink, y: y * shrink, z: z * shrink };
+      } else {
+        // Pulso Predatório: ondas de choque periódicas no Bulk 5D
+        const wave = Math.sin(animTime * 3.8 - x * 0.018);
+        const shock = Math.max(0, wave) * force * 36 * depth;
+        return {
+          x: x + dirX * shock * 0.4,
+          y: y + dirY * shock + wave * force * 10,
+          z: z + Math.cos(animTime * 2.5 + seed) * shock * 0.45
+        };
+      }
+    }
+
+    function stepCosmicTree() {
+      const m1 = state.m1;
+      if (!m1.nodes.length) resetCosmicTree();
+      if (!m1.running) return;
+
+      const dt = 0.016 * m1.speed;
+      m1.cosmicTime += dt * 1.2; // Gyr
+
+      const pulseMult = m1.chaosPattern === 'pulso' ? (0.55 + 0.9 * Math.max(0, Math.sin(animTime * 3.8))) : 1.0;
+
+      m1.nodes.forEach(n => {
+        // Expansão pós-Big Bounce proporcional à Torção de Spin e Schwinger
+        if (n.growth < 1) {
+          n.growth = Math.min(1, n.growth + dt * (0.28 + m1.spinTorsion * 0.35));
+        }
+        // Distorção 4D e pressão sobre o Horizonte de Eventos
+        const effectiveChaos = m1.chaosForce * pulseMult * (0.78 + n.gen * 0.14);
+        n.distortion = Math.min(100, Math.round(effectiveChaos * 100));
+        const pressure = effectiveChaos - m1.horizonRigidity * 0.85;
+        if (pressure > 0.02) {
+          n.horizonIntegrity = Math.max(0, n.horizonIntegrity - dt * pressure * 18);
+          if (n.horizonIntegrity <= 0) n.fractured = true;
+        } else if (!n.fractured && n.horizonIntegrity < 100) {
+          n.horizonIntegrity = Math.min(100, n.horizonIntegrity + dt * 4);
+        }
+      });
+
+      // Ramificação orgânica controlada pelo Efeito Schwinger
+      m1.spawnCooldown -= dt * (0.45 + m1.schwingerYield * 1.35);
+      if (m1.spawnCooldown <= 0 && m1.nodes.length < 18) {
+        spawnChildMonolith();
+        m1.spawnCooldown = Math.max(0.75, 2.6 - m1.schwingerYield * 1.5);
+      }
+    }
+
+    function drawDynamicMonolith(node, isSelected) {
+      const len = node.length * node.growth;
+      const rad = node.maxR * node.growth;
+      const cosT = Math.cos(node.tiltZ), sinT = Math.sin(node.tiltZ);
+      const rings = node.gen === 0 ? 8 : (node.gen === 1 ? 6 : 5);
+      const colorMain = isSelected
+        ? 'rgba(34, 211, 238, 0.95)'
+        : (node.fractured ? 'rgba(244, 63, 94, 0.62)' : 'rgba(34, 211, 238, 0.48)');
+
       const getPt = (u, ang) => {
-        const rProfile = Math.sin(Math.pow(u, 0.62) * Math.PI * 0.86) * maxR;
-        const lx = (u - 0.5) * length;
+        const rProfile = Math.sin(Math.pow(u, 0.62) * Math.PI * 0.86) * rad;
+        const lx = (u - 0.5) * len;
         const ly = Math.cos(ang) * rProfile;
         const lz = Math.sin(ang) * rProfile;
-        return project3D(cx + lx * cosT - ly * sinT, cy + lx * sinT + ly * cosT, cz + lz);
+        const wx = node.center.x + lx * cosT - ly * sinT;
+        const wy = node.center.y + lx * sinT + ly * cosT;
+        const wz = node.center.z + lz;
+        const d = applyChaosDistortion(wx, wy, wz, node.gen, node.seed + u * 2);
+        return project3D(d.x, d.y, d.z);
       };
 
       for (let i = 1; i <= rings; i++) {
         const u = i / (rings + 0.5);
         ctx.beginPath();
-        for (let s = 0; s <= 28; s++) {
-          const ang = (s / 28) * Math.PI * 2;
+        for (let s = 0; s <= 22; s++) {
+          const ang = (s / 22) * Math.PI * 2;
           const p = getPt(u, ang);
           if (s === 0) ctx.moveTo(p.x, p.y);
           else ctx.lineTo(p.x, p.y);
         }
-        ctx.strokeStyle = (isFractured && i === 5) ? '#f59e0b' : colorMain;
-        ctx.lineWidth = (isFractured && i === 5) ? 2.2 : 1.05;
+        ctx.strokeStyle = (node.fractured && i === Math.ceil(rings * 0.5)) ? '#f59e0b' : colorMain;
+        ctx.lineWidth = isSelected ? 1.55 : ((node.fractured && i === Math.ceil(rings * 0.5)) ? 2.0 : 1.0);
         ctx.stroke();
       }
 
-      for (let k = 0; k < 6; k++) {
-        const ang = (k / 6) * Math.PI * 2;
+      for (let k = 0; k < 5; k++) {
+        const ang = (k / 5) * Math.PI * 2;
         ctx.beginPath();
-        for (let i = 0; i <= 16; i++) {
-          const p = getPt(i / 16, ang);
+        for (let i = 0; i <= 10; i++) {
+          const p = getPt(i / 10, ang);
           if (i === 0) ctx.moveTo(p.x, p.y);
           else ctx.lineTo(p.x, p.y);
         }
-        ctx.strokeStyle = 'rgba(203, 213, 225, 0.22)';
-        ctx.lineWidth = 0.9;
+        ctx.strokeStyle = isSelected ? 'rgba(203, 213, 225, 0.36)' : 'rgba(203, 213, 225, 0.16)';
+        ctx.lineWidth = 0.85;
         ctx.stroke();
       }
 
-      if (isFractured) {
+      if (node.fractured) {
         ctx.save();
         ctx.beginPath();
-        const crack = [getPt(0.36, 0.3), getPt(0.45, 0.8), getPt(0.52, 0.45), getPt(0.61, 0.95), getPt(0.68, 0.65)];
+        const crack = [getPt(0.32, 0.3), getPt(0.46, 0.9), getPt(0.56, 0.45), getPt(0.68, 1.0)];
         crack.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
         ctx.strokeStyle = '#f43f5e';
-        ctx.lineWidth = 2.6;
+        ctx.lineWidth = 2.4;
         ctx.shadowColor = '#f43f5e';
-        ctx.shadowBlur = 14;
+        ctx.shadowBlur = 12;
         ctx.stroke();
         ctx.restore();
       }
     }
 
     function renderMode1() {
-      state.m1.hotspots = [];
-      drawBulkBackground(1.0);
+      stepCosmicTree();
+      const m1 = state.m1;
+      m1.hotspots = [];
+      drawBulkBackground(0.65 + m1.chaosForce * 0.65);
 
-      // Monólito Pai
-      drawMonolithCone(-195, -92, -30, 148, 42, 0.24, 'rgba(34, 211, 238, 0.42)', false, 7);
-
-      // Buraco Negro no Monólito Pai
-      const bh = project3D(-132, -76, -30);
-      ctx.beginPath();
-      ctx.arc(bh.x, bh.y, 13 * bh.scale, 0, Math.PI * 2);
-      ctx.fillStyle = '#03050a';
-      ctx.fill();
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      // Ponte de Einstein-Rosen com Torção Helicoidal (Einstein-Cartan)
-      const bStart = { x: -132, y: -76, z: -30 };
-      const bEnd = { x: -46, y: 10, z: 0 };
-      for (let strand = 0; strand < 2; strand++) {
-        ctx.beginPath();
-        for (let i = 0; i <= 36; i++) {
-          const t = i / 36;
-          const bx = bStart.x + (bEnd.x - bStart.x) * t;
-          const by = bStart.y + (bEnd.y - bStart.y) * t;
-          const bz = bStart.z + (bEnd.z - bStart.z) * t;
-          const twist = t * Math.PI * 7 - animTime * 3.4 + strand * Math.PI;
-          const r = (1 - Math.sin(t * Math.PI) * 0.55) * 12;
-          const p = project3D(bx, by + Math.cos(twist) * r, bz + Math.sin(twist) * r);
-          if (i === 0) ctx.moveTo(p.x, p.y);
-          else ctx.lineTo(p.x, p.y);
-        }
-        ctx.strokeStyle = strand === 0 ? 'rgba(245, 158, 11, 0.85)' : 'rgba(34, 211, 238, 0.72)';
-        ctx.lineWidth = 1.65;
-        ctx.stroke();
+      // Vetor visual da Criatura 5D (Caos Primordial) no Bulk
+      const ang = (m1.chaosAngleDeg * Math.PI) / 180;
+      const poleRaw = { x: Math.cos(ang) * 265, y: Math.sin(ang) * 195, z: 40 };
+      const pole = project3D(poleRaw.x, poleRaw.y, poleRaw.z);
+      if (m1.chaosForce > 0.05) {
+        const pr = (26 + m1.chaosForce * 34 + Math.sin(animTime * 3.5) * 6) * pole.scale;
+        const cg = ctx.createRadialGradient(pole.x, pole.y, 2, pole.x, pole.y, pr);
+        cg.addColorStop(0, `rgba(244, 63, 94, ${0.42 + m1.chaosForce * 0.45})`);
+        cg.addColorStop(0.55, `rgba(168, 85, 247, ${0.18 + m1.chaosForce * 0.22})`);
+        cg.addColorStop(1, 'rgba(7, 9, 14, 0)');
+        ctx.fillStyle = cg;
+        ctx.beginPath(); ctx.arc(pole.x, pole.y, pr, 0, Math.PI * 2); ctx.fill();
+        ctx.font = '700 9.5px ui-monospace, monospace';
+        ctx.fillStyle = '#fda4af';
+        ctx.fillText(`CRIATURA 5D (${m1.chaosPattern.toUpperCase()})`, pole.x - 56, pole.y - pr * 0.55 - 6);
       }
 
-      // Buraco Branco & Cascata de Partículas do Efeito Schwinger
-      const wb = project3D(bEnd.x, bEnd.y, bEnd.z);
-      const wbGrad = ctx.createRadialGradient(wb.x, wb.y, 2, wb.x, wb.y, 30 * wb.scale);
-      wbGrad.addColorStop(0, '#ffffff');
-      wbGrad.addColorStop(0.35, 'rgba(245, 158, 11, 0.92)');
-      wbGrad.addColorStop(1, 'rgba(34, 211, 238, 0)');
-      ctx.fillStyle = wbGrad;
-      ctx.beginPath();
-      ctx.arc(wb.x, wb.y, 30 * wb.scale, 0, Math.PI * 2);
-      ctx.fill();
+      let selectedNode = m1.nodes.find(n => n.id === m1.selectedNodeId) || m1.nodes[0];
 
-      for (let i = 0; i < 14; i++) {
-        const ang = (i / 14) * Math.PI * 2 + animTime * 2.1;
-        const d = ((animTime * 30 + i * 7) % 28) * wb.scale;
+      // Renderiza cada ramo vivo: Buraco Negro -> Ponte Einstein-Cartan -> Buraco Branco -> Monólito 4D
+      m1.nodes.forEach(node => {
+        const bhD = applyChaosDistortion(node.bhPos.x, node.bhPos.y, node.bhPos.z, Math.max(0, node.gen - 1), node.seed);
+        const wbD = applyChaosDistortion(node.wbPos.x, node.wbPos.y, node.wbPos.z, node.gen, node.seed + 0.5);
+        const bhP = project3D(bhD.x, bhD.y, bhD.z);
+        const wbP = project3D(wbD.x, wbD.y, wbD.z);
+
+        // Buraco Negro de origem do ramo
         ctx.beginPath();
-        ctx.arc(wb.x + Math.cos(ang) * d, wb.y + Math.sin(ang) * d, 1.8, 0, Math.PI * 2);
-        ctx.fillStyle = i % 2 === 0 ? '#22d3ee' : '#f59e0b';
+        ctx.arc(bhP.x, bhP.y, Math.max(4, (11 - node.gen * 1.5) * bhP.scale), 0, Math.PI * 2);
+        ctx.fillStyle = '#03050a';
         ctx.fill();
-      }
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = node.gen === 0 ? 2.2 : 1.5;
+        ctx.stroke();
 
-      // Nosso Monólito Fraturado
-      drawMonolithCone(56, 22, 0, 204, 62, 0.12, 'rgba(34, 211, 238, 0.72)', true, 10);
+        // Ponte de Einstein-Rosen com Torção Helicoidal (Einstein-Cartan)
+        const strands = node.gen <= 1 ? 2 : 1;
+        for (let strand = 0; strand < strands; strand++) {
+          ctx.beginPath();
+          for (let i = 0; i <= 20; i++) {
+            const t = i / 20;
+            const bx = bhD.x + (wbD.x - bhD.x) * t;
+            const by = bhD.y + (wbD.y - bhD.y) * t;
+            const bz = bhD.z + (wbD.z - bhD.z) * t;
+            const twist = t * Math.PI * (4 + m1.spinTorsion * 5) - animTime * 3.4 + strand * Math.PI;
+            const r = (1 - Math.sin(t * Math.PI) * 0.5) * Math.max(3, 10 - node.gen * 1.8);
+            const p = project3D(bx, by + Math.cos(twist) * r, bz + Math.sin(twist) * r);
+            if (i === 0) ctx.moveTo(p.x, p.y);
+            else ctx.lineTo(p.x, p.y);
+          }
+          ctx.strokeStyle = strand === 0 ? 'rgba(245, 158, 11, 0.8)' : 'rgba(34, 211, 238, 0.65)';
+          ctx.lineWidth = node.gen === 0 ? 1.65 : 1.15;
+          ctx.stroke();
+        }
 
-      // Monólitos Filhos (Árvore 5D)
-      const branches = [
-        { s: [110, -24, 20], e: [164, -76, 46], m: [215, -94, 55], tilt: -0.3 },
-        { s: [125, 62, -16], e: [176, 112, -36], m: [224, 128, -45], tilt: 0.28 }
-      ];
-      branches.forEach(br => {
-        const ps = project3D(...br.s), pe = project3D(...br.e);
-        ctx.beginPath(); ctx.moveTo(ps.x, ps.y); ctx.lineTo(pe.x, pe.y);
-        ctx.strokeStyle = 'rgba(245, 158, 11, 0.5)'; ctx.lineWidth = 1.4; ctx.stroke();
-        drawMonolithCone(br.m[0], br.m[1], br.m[2], 96, 26, br.tilt, 'rgba(34, 211, 238, 0.42)', false, 5);
+        // Buraco Branco & Efeito Schwinger
+        const wbR = Math.max(7, (22 - node.gen * 3) * m1.schwingerYield * wbP.scale);
+        const wbGrad = ctx.createRadialGradient(wbP.x, wbP.y, 1, wbP.x, wbP.y, wbR);
+        wbGrad.addColorStop(0, '#ffffff');
+        wbGrad.addColorStop(0.4, 'rgba(245, 158, 11, 0.88)');
+        wbGrad.addColorStop(1, 'rgba(34, 211, 238, 0)');
+        ctx.fillStyle = wbGrad;
+        ctx.beginPath(); ctx.arc(wbP.x, wbP.y, wbR, 0, Math.PI * 2); ctx.fill();
+
+        // Monólito 4D deformado pelo campo 5D
+        drawDynamicMonolith(node, node.id === selectedNode.id);
+
+        // Vazamento automático de Puro 5D em Monólitos fraturados (ou se simPuro ativo no selecionado)
+        if (node.fractured || (m1.simPuro && node.id === selectedNode.id)) {
+          const cD = applyChaosDistortion(node.center.x, node.center.y, node.center.z, node.gen, node.seed + 1);
+          const hit = project3D(cD.x, cD.y, cD.z);
+          ctx.beginPath();
+          ctx.moveTo(pole.x, pole.y);
+          ctx.quadraticCurveTo((pole.x + hit.x) * 0.5, hit.y - 32, hit.x, hit.y);
+          ctx.strokeStyle = 'rgba(244, 63, 94, 0.62)';
+          ctx.lineWidth = node.id === selectedNode.id ? 2.4 : 1.3;
+          ctx.stroke();
+        }
+
+        // Hotspot clicável no centro de cada Monólito
+        const cD = applyChaosDistortion(node.center.x, node.center.y, node.center.z, node.gen, node.seed + 1);
+        const cP = project3D(cD.x, cD.y, cD.z);
+        m1.hotspots.push({ nodeId: node.id, x: cP.x, y: cP.y, r: 22 });
+        if (node.id === selectedNode.id || node.gen <= 1) {
+          ctx.font = '600 9.5px ui-monospace, monospace';
+          ctx.fillStyle = node.id === selectedNode.id ? '#ffffff' : 'rgba(203, 213, 225, 0.72)';
+          ctx.fillText(`M${node.id} (G${node.gen})${node.fractured ? ' [FRATURADO]' : ''}`, cP.x - 24, cP.y - 12);
+        }
       });
 
-      // Simulação: Vazamento de Puro (5D perpendicular tocando múltiplos frames simultâneos)
-      if (state.m1.simPuro) {
-        const top = project3D(56, -168, 8);
-        const bot = project3D(56, 158, 8);
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(top.x, top.y);
-        ctx.lineTo(bot.x, bot.y);
-        ctx.strokeStyle = 'rgba(244, 63, 94, 0.88)';
-        ctx.lineWidth = 4.5 + Math.sin(animTime * 6) * 1.8;
-        ctx.shadowColor = '#f43f5e';
-        ctx.shadowBlur = 22;
-        ctx.stroke();
-
-        [-14, 24, 64, 104].forEach((fx, idx) => {
-          const hit = project3D(fx, 22 + Math.sin(animTime * 3.2 + idx) * 10, 0);
-          ctx.beginPath();
-          ctx.moveTo(top.x, top.y);
-          ctx.quadraticCurveTo(hit.x, top.y * 0.35 + hit.y * 0.65, hit.x, hit.y);
-          ctx.strokeStyle = 'rgba(244, 63, 94, 0.72)';
-          ctx.lineWidth = 1.8;
-          ctx.stroke();
-
-          ctx.beginPath();
-          ctx.arc(hit.x, hit.y, 5 + Math.sin(animTime * 5 + idx) * 1.8, 0, Math.PI * 2);
-          ctx.fillStyle = '#fda4af';
-          ctx.fill();
-        });
-        ctx.restore();
-      }
-
-      // Simulação: Travessia (Âncora + Cronologista)
-      if (state.m1.simTravessia) {
-        state.m1.travessiaT = (state.m1.travessiaT + 0.0085) % 1;
-        const t = state.m1.travessiaT;
-        const cx = bStart.x + (bEnd.x - bStart.x) * t;
-        const cy = bStart.y + (bEnd.y - bStart.y) * t;
-        const cz = bStart.z + (bEnd.z - bStart.z) * t;
-        const cp = project3D(cx, cy, cz);
-
-        // Escudo Âmbar de Estase (Âncora)
+      // Simulação: Travessia (Âncora + Cronologista) na ponte do Monólito selecionado
+      if (m1.simTravessia && selectedNode) {
+        m1.travessiaT = (m1.travessiaT + 0.01) % 1;
+        const bhD = applyChaosDistortion(selectedNode.bhPos.x, selectedNode.bhPos.y, selectedNode.bhPos.z, Math.max(0, selectedNode.gen - 1), selectedNode.seed);
+        const wbD = applyChaosDistortion(selectedNode.wbPos.x, selectedNode.wbPos.y, selectedNode.wbPos.z, selectedNode.gen, selectedNode.seed + 0.5);
+        const t = m1.travessiaT;
+        const cp = project3D(
+          bhD.x + (wbD.x - bhD.x) * t,
+          bhD.y + (wbD.y - bhD.y) * t,
+          bhD.z + (wbD.z - bhD.z) * t
+        );
         ctx.beginPath();
         ctx.arc(cp.x, cp.y, 12 * cp.scale, 0, Math.PI * 2);
         ctx.strokeStyle = '#f59e0b';
         ctx.lineWidth = 2.6;
         ctx.stroke();
 
-        // Onda de Interferência Destrutiva (Cronologista)
         const waveR = (14 + (animTime * 24) % 20) * cp.scale;
         ctx.beginPath();
         ctx.arc(cp.x, cp.y, waveR, 0, Math.PI * 2);
@@ -1188,34 +1368,35 @@
         ctx.fill();
       }
 
-      // Hotspots Clicáveis
-      const nodes = [
-        { id: 'bulk5d', label: 'BULK 5D (CAOS)', x: -165, y: 122, z: 35, color: '#f43f5e' },
-        { id: 'cartan', label: 'PONTE EINSTEIN–CARTAN', x: -88, y: -34, z: -15, color: '#22d3ee' },
-        { id: 'schwinger', label: 'BURACO BRANCO (SCHWINGER)', x: -46, y: 10, z: 0, color: '#f59e0b' },
-        { id: 'horizonte', label: 'HORIZONTE / FRATURA', x: 54, y: -36, z: 22, color: '#a855f7' }
-      ];
-      nodes.forEach(n => {
-        const p = project3D(n.x, n.y, n.z);
-        const sel = state.m1.selectedCard === n.id;
-        state.m1.hotspots.push({ id: n.id, x: p.x, y: p.y, r: 19 });
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, sel ? 8 : 5.5, 0, Math.PI * 2);
-        ctx.fillStyle = sel ? n.color : '#07090e';
-        ctx.fill();
-        ctx.strokeStyle = n.color;
-        ctx.lineWidth = sel ? 2.4 : 1.5;
-        ctx.stroke();
-
-        ctx.font = '600 10px ui-monospace, monospace';
-        ctx.fillStyle = sel ? '#ffffff' : 'rgba(226, 232, 240, 0.8)';
-        ctx.fillText(n.label, p.x + 12, p.y + 3);
-      });
+      // Atualiza telemetria ao vivo no painel lateral (sem reconstruir DOM)
+      const fracturedCount = m1.nodes.filter(n => n.fractured).length;
+      const maxGen = m1.nodes.reduce((acc, n) => Math.max(acc, n.gen), 0);
+      const elTime = document.getElementById('m1TimeVal');
+      const elCount = document.getElementById('m1CountVal');
+      const elFrac = document.getElementById('m1FracVal');
+      const elSelStat = document.getElementById('m1SelStat');
+      if (elTime) elTime.textContent = `${m1.cosmicTime.toFixed(1)} Gyr`;
+      if (elCount) elCount.textContent = `${m1.nodes.length} (G0–G${maxGen})`;
+      if (elFrac) elFrac.textContent = `${fracturedCount} / ${m1.nodes.length}`;
+      if (elSelStat && selectedNode) {
+        elSelStat.textContent = `M${selectedNode.id} (G${selectedNode.gen}) • Horiz: ${Math.round(selectedNode.horizonIntegrity)}% • Dist 4D: ${selectedNode.distortion}%`;
+      }
     }
 
     /* ==========================================================================
        MODO 2: TOPOLOGIAS 4D & GEOMETRIAS UNIFICADAS (FOCO PRINCIPAL)
        ========================================================================== */
+    let sliceSamples = [];
+
+    function recordSliceHit(pt, sliceX, color, tol = 15) {
+      const d = Math.abs(pt.x - sliceX);
+      if (d < tol) {
+        sliceSamples.push({ y: pt.y, z: pt.z, intensity: 1 - d / tol, color });
+        return true;
+      }
+      return false;
+    }
+
     function drawCuttingPlane(slicePos) {
       // Plano luminoso de Corte Transversal 3D varrendo o eixo X
       const px = (slicePos - 0.5) * 290;
@@ -1306,7 +1487,8 @@
         for (let j = 0; j <= vSteps; j++) {
           const v = (j / vSteps) * Math.PI * 2;
           const pt = sample(u, v);
-          if (Math.abs(pt.x - sliceX) < 16) nearSlice = true;
+          const colHit = (topo === 'klein' && Math.abs(u - 0.5) < 0.09) ? '#a855f7' : '#22d3ee';
+          if (recordSliceHit(pt, sliceX, colHit, 16)) nearSlice = true;
           const p = project3D(pt.x, pt.y, pt.z);
           if (j === 0) ctx.moveTo(p.x, p.y);
           else ctx.lineTo(p.x, p.y);
@@ -1372,7 +1554,7 @@
         for (let j = 0; j <= vCount; j++) {
           const v = (j / vCount) * Math.PI;
           const pt = boyPoint(u, v);
-          if (Math.abs(pt.x - sliceX) < 12) hitSlice = true;
+          if (recordSliceHit(pt, sliceX, i % 2 === 0 ? '#22d3ee' : '#10b981', 14)) hitSlice = true;
           const p = project3D(pt.x, pt.y, pt.z);
           if (j === 0) ctx.moveTo(p.x, p.y);
           else ctx.lineTo(p.x, p.y);
@@ -1490,7 +1672,7 @@
             for (let xi = 0; xi <= 14; xi++) {
               const x = -0.95 + (xi / 14) * 1.9;
               const pt = getCY(x, y);
-              if (Math.abs(pt.x - sliceX) < 12) hitSlice = true;
+              if (recordSliceHit(pt, sliceX, k2 === 0 ? '#22d3ee' : '#a855f7', 15)) hitSlice = true;
               const p = project3D(pt.x, pt.y, pt.z);
               if (xi === 0) ctx.moveTo(p.x, p.y);
               else ctx.lineTo(p.x, p.y);
@@ -1556,7 +1738,7 @@
 
             const r3 = rotate4DTo3D(x1, x2, x3, x4, wRad);
             const pt = applyFractureNoise(r3.x * 115, r3.y * 115, r3.z * 115, frac * 0.45, f + tIdx * 5);
-            if (Math.abs(pt.x - sliceX) < 10) hitSlice = true;
+            if (recordSliceHit(pt, sliceX, isTide ? '#ffffff' : torus.color, 13)) hitSlice = true;
             const p = project3D(pt.x, pt.y, pt.z);
             if (s === 0) ctx.moveTo(p.x, p.y);
             else ctx.lineTo(p.x, p.y);
@@ -1633,7 +1815,7 @@
           for (let j = 0; j <= 10; j++) {
             const v = -1 + (j / 10) * 2;
             const pt = saddlePt(u, v);
-            if (Math.abs(pt.x - sliceX) < 12) hitSlice = true;
+            if (recordSliceHit(pt, sliceX, isEdge ? '#f59e0b' : '#10b981', 15)) hitSlice = true;
             const p = project3D(pt.x, pt.y, pt.z);
             if (j === 0) ctx.moveTo(p.x, p.y);
             else ctx.lineTo(p.x, p.y);
@@ -1676,6 +1858,7 @@
     function renderMode2() {
       const { topology, fracture, wAngleDeg, slicePos } = state.m2;
       const wRad = (wAngleDeg * Math.PI) / 180;
+      sliceSamples = [];
 
       drawBulkBackground(0.45 + fracture * 0.45);
       drawCuttingPlane(slicePos);
@@ -1696,7 +1879,7 @@
     }
 
     /* ==========================================================================
-       MINI-VISOR DE CORTE TRANSVERSAL 3D (VISÃO DO EXPLORADOR HUMANO)
+       MINI-VISOR DE CORTE TRANSVERSAL 3D (SEÇÃO GEOMÉTRICA REAL DA FATIA)
        ========================================================================== */
     function renderSliceMiniVisor() {
       const sCanvas = document.getElementById('sliceCanvas');
@@ -1711,136 +1894,67 @@
       sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       sctx.clearRect(0, 0, sw, sh);
 
-      const { topology, fracture, slicePos } = state.m2;
-      const cx = sw * 0.5, cy = sh * 0.52;
+      const { topology, fracture, slicePos, wAngleDeg } = state.m2;
+      const cx = sw * 0.5, cy = sh * 0.50;
+      const sliceX = Math.round((slicePos - 0.5) * 290);
 
-      // Grade de horizonte do visor
+      // Grade técnica (eixos Y e Z do plano de corte X = sliceX)
       sctx.strokeStyle = 'rgba(34, 211, 238, 0.08)';
       sctx.lineWidth = 1;
       for (let x = 0; x < sw; x += 22) { sctx.beginPath(); sctx.moveTo(x, 0); sctx.lineTo(x, sh); sctx.stroke(); }
       for (let y = 0; y < sh; y += 22) { sctx.beginPath(); sctx.moveTo(0, y); sctx.lineTo(sw, y); sctx.stroke(); }
 
-      // Horizonte local
+      // Eixos centrais Y (vertical) e Z (horizontal) do corte real
       sctx.beginPath();
-      sctx.moveTo(14, cy + 36);
-      sctx.lineTo(sw - 14, cy + 36);
-      sctx.strokeStyle = 'rgba(203, 213, 225, 0.25)';
+      sctx.moveTo(12, cy); sctx.lineTo(sw - 12, cy);
+      sctx.moveTo(cx, 12); sctx.lineTo(cx, sh - 22);
+      sctx.strokeStyle = 'rgba(203, 213, 225, 0.16)';
       sctx.stroke();
 
-      // Desenha fenômenos visuais específicos da geometria naquele corte
-      if (topology === 'boy') {
-        // Nodo Triplo (3 eras convergindo) + Bolsão de Estase central
-        const r = 46;
-        [0, 1, 2].forEach(k => {
-          const ang = (k / 3) * Math.PI * 2 + slicePos * 2;
-          const lx = cx + Math.cos(ang) * 26;
-          const ly = cy + Math.sin(ang) * 18;
+      // Plota os pontos reais de interseção (Z, Y) capturados no plano X = sliceX
+      const mapScale = Math.min(sw, sh) * 0.0029;
+      if (sliceSamples.length > 0) {
+        for (let i = 0; i < sliceSamples.length; i++) {
+          const pt = sliceSamples[i];
+          const px = cx + pt.z * mapScale;
+          const py = cy + pt.y * mapScale;
+          const r = 1.4 + pt.intensity * 2.1;
           sctx.beginPath();
-          sctx.arc(lx, ly, r * 0.65, 0, Math.PI * 2);
-          sctx.strokeStyle = k === 0 ? '#22d3ee' : (k === 1 ? '#10b981' : '#a855f7');
-          sctx.lineWidth = 1.6;
-          sctx.stroke();
-        });
-        // Estase no Ponto Triplo
-        sctx.beginPath();
-        sctx.arc(cx, cy, 13 + Math.sin(animTime * 4) * 2, 0, Math.PI * 2);
-        sctx.fillStyle = 'rgba(245, 158, 11, 0.35)';
-        sctx.fill();
-        sctx.strokeStyle = '#f59e0b';
-        sctx.stroke();
-        sctx.font = '600 9px ui-monospace, monospace';
-        sctx.fillStyle = '#fde68a';
-        sctx.fillText('NODO TRIPLO + ESTASE + QUIRALIDADE', 12, sh - 10);
-      } else if (topology === 'calabi') {
-        // Relógios descasados (Dilatação Diferencial) + Conifold
-        const clocks = [
-          { x: cx - 72, r: 24, speed: 0.4, label: '1h = 1 ANO', col: '#f59e0b' },
-          { x: cx, r: 30, speed: 1.8, label: 'CONIFOLD', col: '#a855f7' },
-          { x: cx + 72, r: 24, speed: 5.5, label: '10× RÁPIDO', col: '#10b981' }
-        ];
-        clocks.forEach(cl => {
-          sctx.beginPath();
-          sctx.arc(cl.x, cy - 4, cl.r, 0, Math.PI * 2);
-          sctx.strokeStyle = cl.col;
-          sctx.lineWidth = 1.6;
-          sctx.stroke();
-          const a = animTime * cl.speed;
-          sctx.beginPath();
-          sctx.moveTo(cl.x, cy - 4);
-          sctx.lineTo(cl.x + Math.cos(a) * (cl.r - 5), cy - 4 + Math.sin(a) * (cl.r - 5));
-          sctx.strokeStyle = '#ffffff';
-          sctx.stroke();
-          sctx.font = '600 8.5px ui-monospace, monospace';
-          sctx.fillStyle = cl.col;
-          sctx.fillText(cl.label, cl.x - 24, cy + 32);
-        });
-        sctx.fillStyle = '#cbd5e1';
-        sctx.fillText('DILATAÇÃO DE RELÓGIO + RESSONÂNCIA 10×', 12, sh - 10);
-      } else if (topology === 'hopf') {
-        // Marés de Sincronia (anéis entrando em eclipse periódico)
-        const shift = Math.sin(animTime * 1.6) * 34;
-        sctx.beginPath();
-        sctx.arc(cx - shift, cy - 2, 34, 0, Math.PI * 2);
-        sctx.strokeStyle = '#22d3ee'; sctx.lineWidth = 2; sctx.stroke();
-        sctx.beginPath();
-        sctx.arc(cx + shift, cy - 2, 34, 0, Math.PI * 2);
-        sctx.strokeStyle = '#10b981'; sctx.lineWidth = 2; sctx.stroke();
-        if (Math.abs(shift) < 12) {
-          sctx.fillStyle = 'rgba(245, 158, 11, 0.28)';
-          sctx.beginPath(); sctx.arc(cx, cy - 2, 22, 0, Math.PI * 2); sctx.fill();
+          sctx.arc(px, py, r, 0, Math.PI * 2);
+          sctx.fillStyle = pt.color;
+          sctx.globalAlpha = 0.28 + pt.intensity * 0.72;
+          sctx.fill();
         }
-        sctx.font = '600 9px ui-monospace, monospace';
-        sctx.fillStyle = Math.abs(shift) < 12 ? '#fde68a' : '#94a3b8';
-        sctx.fillText(Math.abs(shift) < 12 ? 'MARÉ DE SINCRONIA: JANELA ABERTA!' : 'FIBRAS EM TRANSITO (HELICIDADES OPOSTAS)', 12, sh - 10);
-      } else if (topology === 'foam') {
-        // Miragens de Bifurcação + Caminho Não-Euclidiano
-        sctx.beginPath();
-        sctx.moveTo(22, cy + 16);
-        sctx.quadraticCurveTo(cx, cy - 42, sw - 22, cy + 16);
-        sctx.strokeStyle = '#f59e0b'; sctx.lineWidth = 2; sctx.stroke();
-        // Miragens paralelas divergentes
-        [-18, 18].forEach((dy, i) => {
-          sctx.beginPath();
-          sctx.moveTo(22, cy + 16);
-          sctx.quadraticCurveTo(cx, cy - 42 + dy + Math.sin(animTime * 2 + i) * 5, sw - 22, cy + 16 + dy);
-          sctx.strokeStyle = i === 0 ? 'rgba(168, 85, 247, 0.65)' : 'rgba(34, 211, 238, 0.55)';
-          sctx.setLineDash([4, 4]); sctx.stroke(); sctx.setLineDash([]);
-        });
-        sctx.font = '600 9px ui-monospace, monospace';
-        sctx.fillStyle = '#e9d5ff';
-        sctx.fillText('MIRAGENS DE BIFURCAÇÃO + ROTA NÃO-EUCLIDIANA', 12, sh - 10);
+        sctx.globalAlpha = 1;
       } else {
-        // Clássicas: Origami / Toro / Klein
-        sctx.beginPath();
-        sctx.arc(cx, cy - 4, 38, 0, Math.PI * 2);
-        sctx.strokeStyle = '#22d3ee'; sctx.lineWidth = 2; sctx.stroke();
-        if (topology === 'klein') {
-          sctx.beginPath();
-          sctx.arc(cx + Math.sin(animTime * 2) * 14, cy - 4, 30, 0, Math.PI * 2);
-          sctx.strokeStyle = '#a855f7'; sctx.stroke();
-        }
-        // Seta termodinâmica
-        const dir = (topology === 'klein' && slicePos > 0.5) ? -1 : 1;
-        sctx.beginPath();
-        sctx.moveTo(cx - 22 * dir, cy - 4);
-        sctx.lineTo(cx + 22 * dir, cy - 4);
-        sctx.strokeStyle = dir === 1 ? '#10b981' : '#f59e0b';
-        sctx.lineWidth = 2.2;
-        sctx.stroke();
-        sctx.font = '600 9px ui-monospace, monospace';
-        sctx.fillStyle = '#cbd5e1';
-        sctx.fillText(dir === 1 ? 'SETA DIRETA // CORTE DE SUTURA' : 'SETA INVERTIDA (SIFÃO DE RECUO)', 12, sh - 10);
+        sctx.font = '600 9.5px ui-monospace, monospace';
+        sctx.fillStyle = '#64748b';
+        sctx.fillText('FORA DO VOLUME DA MALHA (BULK 5D VAZIO)', cx - 115, cy + 4);
       }
 
       // Pontos de Vazamento de Puro 5D se Fratura alta
       if (fracture > 0.4) {
-        const px = cx + Math.sin(animTime * 2.3) * 65;
-        const py = cy - 24 + Math.cos(animTime * 1.9) * 14;
+        const px = cx + Math.sin(animTime * 2.3 + slicePos * 5) * 65;
+        const py = cy - 18 + Math.cos(animTime * 1.9 + slicePos * 4) * 18;
         sctx.beginPath();
-        sctx.arc(px, py, 4 + fracture * 3, 0, Math.PI * 2);
+        sctx.arc(px, py, 3.5 + fracture * 2.5, 0, Math.PI * 2);
         sctx.fillStyle = '#f43f5e';
         sctx.fill();
       }
+
+      // Rodapé de telemetria real da fatia
+      const statusMap = {
+        boy: 'NODO TRIPLO • ESTASE • QUIRALIDADE',
+        calabi: 'DILATAÇÃO DE RELÓGIO • CONIFOLDS',
+        hopf: 'FIBRAS EM S³ • MARÉS DE SINCRONIA',
+        foam: 'SELAS HIPERBÓLICAS • ROTA NÃO-EUCLIDIANA',
+        klein: slicePos > 0.5 ? 'SETA INVERTIDA (SIFÃO DE RECUO)' : 'SETA DIRETA (GARRAFA DE KLEIN)',
+        origami: 'DOBRAS PLANAS • SUTURAS DE ERA',
+        toro: 'ANEL FECHADO • NÚCLEO DE CAOS'
+      };
+      sctx.font = '600 8.5px ui-monospace, monospace';
+      sctx.fillStyle = '#fde68a';
+      sctx.fillText(`X=${sliceX} | W=${wAngleDeg}° | ${sliceSamples.length} PTS — ${statusMap[topology]}`, 8, sh - 8);
     }
 
     /* ==========================================================================
@@ -2362,15 +2476,80 @@
        ========================================================================== */
     function renderSidebar() {
       if (state.mode === 1) {
-        const card = BULK_CARDS[state.m1.selectedCard];
+        const m1 = state.m1;
+        if (!m1.nodes.length) resetCosmicTree();
+        const card = BULK_CARDS[m1.selectedCard];
+        const selNode = m1.nodes.find(n => n.id === m1.selectedNodeId) || m1.nodes[0];
+        const fracturedCount = m1.nodes.filter(n => n.fractured).length;
+        const maxGen = m1.nodes.reduce((acc, n) => Math.max(acc, n.gen), 0);
+
         sidebar.innerHTML = `
           <div class="panel-section">
-            <div class="section-title"><span>Fichas do Bulk 5D</span><span class="tag tag-cyan">CLICÁVEL</span></div>
+            <div class="section-title">
+              <span>Cronômetro Cósmico &amp; Árvore 5D</span>
+              <span class="tag ${m1.running ? 'tag-emerald' : 'tag-amber'}">${m1.running ? 'AO VIVO' : 'PAUSADO'}</span>
+            </div>
+            <div class="btn-group">
+              <button class="btn emerald ${m1.running ? 'active' : ''}" id="btnM1Play">${m1.running ? '❚❚ Pausar' : '▶ Rodar'}</button>
+              <button class="btn amber" id="btnM1Spawn">+ Colapso (Filho)</button>
+              <button class="btn crimson" id="btnM1Reset">Reset t=0</button>
+            </div>
+            <div class="control-row">
+              <div class="control-label"><span>Velocidade do Cronômetro</span><strong id="lblM1Spd">${m1.speed.toFixed(1)}×</strong></div>
+              <input type="range" id="rngM1Spd" min="2" max="40" value="${Math.round(m1.speed * 10)}" />
+            </div>
+            <div class="telemetry-row"><span>Tempo Cósmico (t):</span><strong id="m1TimeVal">${m1.cosmicTime.toFixed(1)} Gyr</strong></div>
+            <div class="telemetry-row"><span>Monólitos na Árvore:</span><strong id="m1CountVal">${m1.nodes.length} (G0–G${maxGen})</strong></div>
+            <div class="telemetry-row"><span>Universos Fraturados:</span><strong id="m1FracVal" style="color:var(--crimson)">${fracturedCount} / ${m1.nodes.length}</strong></div>
+            <div class="telemetry-row"><span>Selecionado (clique 3D):</span><strong id="m1SelStat">M${selNode.id} (G${selNode.gen}) • Horiz: ${Math.round(selNode.horizonIntegrity)}%</strong></div>
+          </div>
+
+          <div class="panel-section">
+            <div class="section-title"><span>Campo da Criatura 5D &amp; Leis Físicas</span></div>
+            <div class="group-label"><span>Padrão de Distorção do Caos Primordial</span></div>
             <div class="btn-grid-2">
-              <button class="btn ${state.m1.selectedCard === 'schwinger' ? 'active' : ''}" data-card="schwinger">Efeito Schwinger</button>
-              <button class="btn ${state.m1.selectedCard === 'cartan' ? 'active' : ''}" data-card="cartan">Einstein–Cartan</button>
-              <button class="btn ${state.m1.selectedCard === 'bulk5d' ? 'active' : ''}" data-card="bulk5d">Bulk 5D (Caos)</button>
-              <button class="btn ${state.m1.selectedCard === 'horizonte' ? 'active' : ''}" data-card="horizonte">Horizonte Eventos</button>
+              <button class="btn crimson ${m1.chaosPattern === 'mare' ? 'active' : ''}" data-cpat="mare">Maré Direcional</button>
+              <button class="btn unified ${m1.chaosPattern === 'torcao' ? 'active' : ''}" data-cpat="torcao">Torção Helicoidal</button>
+              <button class="btn amber ${m1.chaosPattern === 'compressao' ? 'active' : ''}" data-cpat="compressao">Compressão</button>
+              <button class="btn crimson ${m1.chaosPattern === 'pulso' ? 'active' : ''}" data-cpat="pulso">Pulso Predatório</button>
+            </div>
+            <div class="control-row">
+              <div class="control-label"><span>Força da Criatura 5D (Caos)</span><strong id="lblM1Chaos">${Math.round(m1.chaosForce * 100)}%</strong></div>
+              <input type="range" id="rngM1Chaos" min="0" max="100" value="${Math.round(m1.chaosForce * 100)}" />
+            </div>
+            <div class="control-row">
+              <div class="control-label"><span>Vetor / Ângulo da Maré 5D</span><strong id="lblM1Ang">${m1.chaosAngleDeg}°</strong></div>
+              <input type="range" id="rngM1Ang" min="0" max="360" value="${m1.chaosAngleDeg}" />
+            </div>
+            <div class="control-row">
+              <div class="control-label"><span>Torção de Spin (Einstein–Cartan)</span><strong id="lblM1Spin">${Math.round(m1.spinTorsion * 100)}%</strong></div>
+              <input type="range" id="rngM1Spin" min="20" max="100" value="${Math.round(m1.spinTorsion * 100)}" />
+            </div>
+            <div class="control-row">
+              <div class="control-label"><span>Produção Schwinger (Matéria/Filhos)</span><strong id="lblM1Schw">${Math.round(m1.schwingerYield * 100)}%</strong></div>
+              <input type="range" id="rngM1Schw" min="10" max="100" value="${Math.round(m1.schwingerYield * 100)}" />
+            </div>
+            <div class="control-row">
+              <div class="control-label"><span>Rigidez do Horizonte de Eventos</span><strong id="lblM1Hor">${Math.round(m1.horizonRigidity * 100)}%</strong></div>
+              <input type="range" id="rngM1Hor" min="20" max="100" value="${Math.round(m1.horizonRigidity * 100)}" />
+            </div>
+          </div>
+
+          <div class="panel-section">
+            <div class="section-title"><span>Simulações &amp; Fichas 5D</span></div>
+            <div class="btn-group">
+              <button class="btn crimson ${m1.simPuro ? 'active' : ''}" id="btnSimPuro">
+                ${m1.simPuro ? '● ' : ''}Vazamento Puro (M${selNode.id})
+              </button>
+              <button class="btn amber ${m1.simTravessia ? 'active' : ''}" id="btnSimTravessia">
+                ${m1.simTravessia ? '● ' : ''}Travessia Ponte (M${selNode.id})
+              </button>
+            </div>
+            <div class="btn-grid-2">
+              <button class="btn ${m1.selectedCard === 'schwinger' ? 'active' : ''}" data-card="schwinger">Efeito Schwinger</button>
+              <button class="btn ${m1.selectedCard === 'cartan' ? 'active' : ''}" data-card="cartan">Einstein–Cartan</button>
+              <button class="btn ${m1.selectedCard === 'bulk5d' ? 'active' : ''}" data-card="bulk5d">Bulk 5D (Caos)</button>
+              <button class="btn ${m1.selectedCard === 'horizonte' ? 'active' : ''}" data-card="horizonte">Horizonte Eventos</button>
             </div>
             <div class="inspect-card">
               <div class="inspect-header">
@@ -2381,29 +2560,45 @@
               <div class="section-desc"><b>Lore Chronos:</b> ${card.lore}</div>
             </div>
           </div>
-
-          <div class="panel-section">
-            <div class="section-title"><span>Simulações Interativas 5D</span></div>
-            <div class="btn-group">
-              <button class="btn crimson ${state.m1.simPuro ? 'active' : ''}" id="btnSimPuro">
-                ${state.m1.simPuro ? '● ' : ''}Simular Vazamento de Puro (5D)
-              </button>
-              <button class="btn amber ${state.m1.simTravessia ? 'active' : ''}" id="btnSimTravessia">
-                ${state.m1.simTravessia ? '● ' : ''}Simular Travessia (Âncora + Cronologista)
-              </button>
-            </div>
-            <div class="section-desc">
-              O eixo 5D é perpendicular ao tempo 4D: um <b>Puro</b> toca vários frames de uma vez, enquanto a travessia pela Ponte exige <b>Estase</b> + <b>Cancelamento 180°</b>.
-            </div>
-          </div>
         `;
 
-        sidebar.querySelectorAll('[data-card]').forEach(b => b.addEventListener('click', () => {
-          state.m1.selectedCard = b.dataset.card;
+        document.getElementById('btnM1Play').addEventListener('click', () => { m1.running = !m1.running; renderSidebar(); });
+        document.getElementById('btnM1Spawn').addEventListener('click', () => { spawnChildMonolith(m1.selectedNodeId); renderSidebar(); });
+        document.getElementById('btnM1Reset').addEventListener('click', () => { resetCosmicTree(); renderSidebar(); });
+        document.getElementById('rngM1Spd').addEventListener('input', e => {
+          m1.speed = Number(e.target.value) / 10;
+          document.getElementById('lblM1Spd').textContent = m1.speed.toFixed(1) + '×';
+        });
+        sidebar.querySelectorAll('[data-cpat]').forEach(b => b.addEventListener('click', () => {
+          m1.chaosPattern = b.dataset.cpat;
           renderSidebar();
         }));
-        document.getElementById('btnSimPuro').addEventListener('click', () => { state.m1.simPuro = !state.m1.simPuro; renderSidebar(); });
-        document.getElementById('btnSimTravessia').addEventListener('click', () => { state.m1.simTravessia = !state.m1.simTravessia; renderSidebar(); });
+        document.getElementById('rngM1Chaos').addEventListener('input', e => {
+          m1.chaosForce = Number(e.target.value) / 100;
+          document.getElementById('lblM1Chaos').textContent = e.target.value + '%';
+        });
+        document.getElementById('rngM1Ang').addEventListener('input', e => {
+          m1.chaosAngleDeg = Number(e.target.value);
+          document.getElementById('lblM1Ang').textContent = e.target.value + '°';
+        });
+        document.getElementById('rngM1Spin').addEventListener('input', e => {
+          m1.spinTorsion = Number(e.target.value) / 100;
+          document.getElementById('lblM1Spin').textContent = e.target.value + '%';
+        });
+        document.getElementById('rngM1Schw').addEventListener('input', e => {
+          m1.schwingerYield = Number(e.target.value) / 100;
+          document.getElementById('lblM1Schw').textContent = e.target.value + '%';
+        });
+        document.getElementById('rngM1Hor').addEventListener('input', e => {
+          m1.horizonRigidity = Number(e.target.value) / 100;
+          document.getElementById('lblM1Hor').textContent = e.target.value + '%';
+        });
+        sidebar.querySelectorAll('[data-card]').forEach(b => b.addEventListener('click', () => {
+          m1.selectedCard = b.dataset.card;
+          renderSidebar();
+        }));
+        document.getElementById('btnSimPuro').addEventListener('click', () => { m1.simPuro = !m1.simPuro; renderSidebar(); });
+        document.getElementById('btnSimTravessia').addEventListener('click', () => { m1.simTravessia = !m1.simTravessia; renderSidebar(); });
       }
 
       else if (state.mode === 2) {
@@ -2835,7 +3030,7 @@
         const my = e.clientY - rect.top;
         for (const h of state.m1.hotspots) {
           if (Math.hypot(mx - h.x, my - h.y) <= h.r) {
-            state.m1.selectedCard = h.id;
+            state.m1.selectedNodeId = h.nodeId;
             renderSidebar();
             break;
           }
@@ -2883,6 +3078,7 @@
 
     window.onload = () => {
       resizeCanvas();
+      resetCosmicTree();
       setMode(2); // Inicia diretamente no Modo 2 com Superfície de Boy 4D ativa
       animate();
     };
