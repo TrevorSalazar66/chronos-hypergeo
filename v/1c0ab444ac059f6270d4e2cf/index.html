@@ -2627,8 +2627,10 @@
       m4.whiplash = 1.0;
       m4.cells.forEach(cell => {
         const dist = Math.hypot(cell.x, cell.y);
-        const kick = m4.forceStrength * m4.pullbackAmount * (0.4 + dist * 0.75);
-        cell.shear = Math.min(1.6, cell.shear + kick * 0.55);
+        const kick = m4.forceStrength * m4.pullbackAmount * (0.35 + dist * 0.65);
+        // Cisalhamento concentrado em anéis e frentes de onda (não uniforme no mapa todo)
+        const waveMask = 0.45 + 0.55 * Math.abs(Math.sin(cell.ox * 3.4 - cell.oy * 2.6 + m4.flipCount));
+        cell.shear = Math.min(2.0, cell.shear + kick * 0.38 * waveMask);
         // Puxão para trás ao inverter o parafuso
         cell.vx += (-cell.x * 0.35 + cell.y * 0.45 * m4.vectorSign) * kick;
         cell.vy += (-cell.y * 0.35 - cell.x * 0.45 * m4.vectorSign) * kick;
@@ -2640,25 +2642,30 @@
       m4.sutures = [];
       const rig = m4.rigidity;
 
-      // Classifica anomalias emergentes por setor com base nas leis físicas acumuladas
+      // Classifica anomalias emergentes por setor com base na distribuição espacial de estresse
       m4.cells.forEach(cell => {
         const dist = Math.hypot(cell.x, cell.y);
         const disp = Math.hypot(cell.x - cell.ox, cell.y - cell.oy);
         const speed = Math.hypot(cell.vx, cell.vy);
+        // Normaliza cisalhamento acumulado para [0..1] com variação espacial orgânica
+        const normShear = 1 - Math.exp(-cell.shear * 0.65);
+        const spatialWave = 0.55 + 0.45 * Math.abs(Math.sin(cell.ox * 4.3 + cell.oy * 3.1));
+        const stress = normShear * spatialWave;
 
         // Dilatação de relógio (alta compressão central -> lento; cisalhamento periférico -> rápido)
-        const rawClock = 1.0 + (cell.shear - 0.35) * 1.4 - (0.45 - Math.min(0.45, dist)) * 1.3;
+        const rawClock = 1.0 + (stress - 0.42) * 2.4 - (0.45 - Math.min(0.45, dist)) * 1.4;
         cell.clockRate = Math.max(0.15, Math.min(5.5, Number(rawClock.toFixed(2))));
 
-        // Seta termodinâmica invertida quando houve inversão sob torção forte
-        cell.arrowDir = (m4.flipCount > 0 && cell.shear > 0.62 && Math.sin(cell.ox * 4 + cell.oy * 3) > -0.1) ? -1 : 1;
+        // Seta termodinâmica invertida em faixas onde houve inversão sob torção relevante
+        cell.arrowDir = (m4.flipCount > 0 && stress > 0.44 && Math.sin(cell.ox * 3.8 + cell.oy * 2.9) > 0.05) ? -1 : 1;
 
-        // Anomalia dominante pela hierarquia física
-        if (cell.shear > rig * 1.45 + 0.25) {
-          cell.anomaly = 'puro';
-        } else if (dist < 0.28 && cell.shear > 0.32 && speed < 0.14) {
+        // Hierarquia física equilibrada de anomalias para mapa jogável
+        const puroThreshold = 0.48 + rig * 0.46;
+        if (dist < 0.36 && normShear > 0.16 && speed < 0.22) {
           cell.anomaly = 'estase';
-        } else if (m4.flipCount > 0 && disp > 0.42 && cell.shear > 0.48 && (cell.c + cell.r) % 3 === 0) {
+        } else if (stress > puroThreshold) {
+          cell.anomaly = 'puro';
+        } else if (m4.flipCount > 0 && disp > 0.22 && stress > 0.40 && (cell.c + cell.r * 2) % 3 === 0) {
           cell.anomaly = 'fantasma';
         } else if (cell.arrowDir === -1) {
           cell.anomaly = 'sifao';
@@ -2723,8 +2730,8 @@
         cell.x = Math.max(-1.08, Math.min(1.08, cell.x + cell.vx * dt * 1.4));
         cell.y = Math.max(-0.96, Math.min(0.96, cell.y + cell.vy * dt * 1.4));
 
-        const localStrain = (Math.hypot(cell.vx, cell.vy) * 0.45 + Math.abs(tw) * f * 0.12 / r) * dt;
-        cell.shear = Math.min(1.6, cell.shear + localStrain);
+        const localStrain = (Math.hypot(cell.vx, cell.vy) * 0.14 + Math.abs(tw) * f * 0.032 / (r + 0.25)) * dt;
+        cell.shear = Math.min(2.0, cell.shear + localStrain);
         cell.twistAccum += tw * f * dt;
       });
 
