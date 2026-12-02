@@ -685,6 +685,7 @@
         <button class="nav-tab" data-mode="1">1. BULK 5D &amp; MONÓLITOS</button>
         <button class="nav-tab active" data-mode="2">2. TOPOLOGIAS 4D &amp; UNIFICADAS</button>
         <button class="nav-tab" data-mode="3">3. LINHA DE MUNDO &amp; PODERES</button>
+        <button class="nav-tab" data-mode="4">4. GEOGRAFIA &amp; CENÁRIO (RPG)</button>
       </nav>
 
       <div class="topbar-actions">
@@ -764,12 +765,17 @@
         running: true,
         speed: 1.0,
         cosmicTime: 0,          // Gyr (Bilhões de anos simulados)
+        targetDuration: 30,     // Período determinado (Gyr) antes de cristalizar (0 = contínuo)
+        vectorSign: 1,          // +1 (Horário / Direto) | -1 (Puxão Reverso / Invertido)
+        whiplashShock: 0,       // Choque de cisalhamento ao inverter o vetor bruscamente
+        autoReversal: true,     // Inverte o parafuso/vetor automaticamente no meio do período
+        didAutoFlip: false,
         spinTorsion: 0.72,      // Einstein-Cartan (força do rebote)
         schwingerYield: 0.65,   // Produção de matéria / taxa de ramificação
         chaosForce: 0.55,       // Intensidade da distorção da Criatura 5D
         horizonRigidity: 0.60,  // Rigidez do Horizonte de Eventos
         chaosAngleDeg: 35,      // Direção do vetor de maré 5D
-        chaosPattern: 'mare',   // 'mare' | 'torcao' | 'compressao' | 'pulso'
+        chaosPattern: 'torcao', // 'mare' | 'torcao' | 'compressao' | 'pulso'
         spawnCooldown: 0,
         nextId: 1,
         nodes: []
@@ -816,6 +822,28 @@
         fantasmaShells: [],
         fantasmaUnbound: [],        // Ecos Desvinculados em loop quando o elástico rompe
         fantasmaSnap: 0
+      },
+
+      // Modo 4: Simulador Geográfico de Cenário (Universo Principal para RPG & Livro)
+      m4: {
+        preset: 'parafuso',   // 'suave' | 'parafuso' | 'chicote' | 'tormenta'
+        running: true,
+        simTime: 0,
+        duration: 24,         // Período determinado (ciclos) até cristalizar o mapa
+        forceStrength: 0.72,  // Força externa 5D (0.1..1.0)
+        twistAmount: 0.78,    // Intensidade de torção (parafuso)
+        pullbackAmount: 0.70, // Intensidade do puxão reverso / inversão
+        rigidity: 0.52,       // Rigidez do Monólito (resiste a Puros)
+        vectorSign: 1,        // +1 horário/direto | -1 reverso
+        phaseIndex: 0,        // 0: Torção Inicial | 1: Inversão/Puxão | 2: Cristalização
+        flipCount: 0,
+        whiplash: 0,
+        cols: 12,
+        rows: 9,
+        cells: [],
+        sutures: [],
+        selectedCell: 53,     // Setor central
+        exportMsg: ''
       }
     };
 
@@ -1016,9 +1044,25 @@
     /* ==========================================================================
        MODO 1: SIMULAÇÃO CÓSMICA DINÂMICA — ÁRVORE 5D & DISTORÇÃO DO CAOS
        ========================================================================== */
+    function triggerM1VectorFlip() {
+      const m1 = state.m1;
+      m1.vectorSign *= -1;
+      m1.whiplashShock = 1.0;
+      // Inversão súbita gera cisalhamento instantâneo nos horizontes
+      m1.nodes.forEach(n => {
+        const shear = m1.chaosForce * (18 + n.gen * 8);
+        n.horizonIntegrity = Math.max(0, n.horizonIntegrity - shear);
+        if (n.horizonIntegrity <= 0) n.fractured = true;
+      });
+    }
+
     function resetCosmicTree() {
       const m1 = state.m1;
       m1.cosmicTime = 0;
+      m1.running = true;
+      m1.vectorSign = 1;
+      m1.whiplashShock = 0;
+      m1.didAutoFlip = false;
       m1.spawnCooldown = 1.4;
       m1.nextId = 2;
       m1.selectedNodeId = 1;
@@ -1107,39 +1151,42 @@
       const force = m1.chaosForce;
       if (force <= 0.01) return { x, y, z };
 
+      const sgn = m1.vectorSign;
+      const whip = m1.whiplashShock * 28 * Math.sin(seed * 3.1 + animTime * 18);
       const ang = (m1.chaosAngleDeg * Math.PI) / 180;
-      const dirX = Math.cos(ang), dirY = Math.sin(ang);
+      const dirX = Math.cos(ang) * sgn, dirY = Math.sin(ang) * sgn;
       const depth = 0.45 + gen * 0.35;
       const mag = force * 44 * depth;
 
       if (m1.chaosPattern === 'mare') {
-        // Maré Direcional 5D: enverga todos os ramos na direção do polo da Criatura
+        // Maré Direcional 5D: enverga todos os ramos na direção do polo (ou puxa para trás se invertido)
         const bend = Math.pow(Math.max(0, (x + 220) / 360), 1.35);
         return {
-          x: x + dirX * mag * bend * 0.65,
+          x: x + dirX * mag * bend * 0.85 + whip * 0.35,
           y: y + dirY * mag * bend * 1.35 + Math.sin(animTime * 1.4 + seed) * force * 5,
-          z: z + Math.sin(ang + x * 0.008) * mag * 0.55
+          z: z + Math.sin(ang + x * 0.008) * mag * 0.55 * sgn
         };
       } else if (m1.chaosPattern === 'torcao') {
-        // Torção Helicoidal: torce o espaço 4D ao redor do eixo X
-        const tw = ((x + 200) * 0.0075 + animTime * 0.55) * force * 1.9 + ang * 0.5;
+        // Torção Helicoidal (Parafuso): enrosca para a direita e, ao inverter, puxa para trás com chicote
+        const tw = (((x + 200) * 0.0085 + animTime * 0.55) * force * 2.1 + ang * 0.5) * sgn;
         const ct = Math.cos(tw), st = Math.sin(tw);
+        const pullback = sgn < 0 ? -force * 32 * depth : 0;
         return {
-          x,
+          x: x + pullback + whip * 0.45,
           y: y * ct - z * st,
           z: y * st + z * ct
         };
       } else if (m1.chaosPattern === 'compressao') {
-        // Compressão Isotrópica: esmaga os horizontes em direção ao núcleo
-        const shrink = 1 - force * 0.32 * (0.6 + 0.4 * Math.sin(animTime * 2 + seed));
-        return { x: x * shrink, y: y * shrink, z: z * shrink };
+        // Compressão / Expansão Súbita ao inverter vetor
+        const shrink = 1 - sgn * force * 0.32 * (0.6 + 0.4 * Math.sin(animTime * 2 + seed));
+        return { x: x * shrink + whip * 0.25, y: y * shrink, z: z * shrink };
       } else {
         // Pulso Predatório: ondas de choque periódicas no Bulk 5D
-        const wave = Math.sin(animTime * 3.8 - x * 0.018);
+        const wave = Math.sin(animTime * 3.8 * sgn - x * 0.018);
         const shock = Math.max(0, wave) * force * 36 * depth;
         return {
-          x: x + dirX * shock * 0.4,
-          y: y + dirY * shock + wave * force * 10,
+          x: x + dirX * shock * 0.45 + whip * 0.35,
+          y: y + dirY * shock + wave * force * 10 * sgn,
           z: z + Math.cos(animTime * 2.5 + seed) * shock * 0.45
         };
       }
@@ -1148,10 +1195,26 @@
     function stepCosmicTree() {
       const m1 = state.m1;
       if (!m1.nodes.length) resetCosmicTree();
+      if (m1.whiplashShock > 0) m1.whiplashShock = Math.max(0, m1.whiplashShock - 0.025);
       if (!m1.running) return;
 
       const dt = 0.016 * m1.speed;
       m1.cosmicTime += dt * 1.2; // Gyr
+
+      // Inversão automática no meio do período determinado (ex.: parafuso à direita -> puxão reverso!)
+      if (m1.autoReversal && m1.targetDuration > 0 && !m1.didAutoFlip && m1.cosmicTime >= m1.targetDuration * 0.52) {
+        m1.didAutoFlip = true;
+        triggerM1VectorFlip();
+        if (state.mode === 1) renderSidebar();
+      }
+
+      // Pausa automaticamente ao atingir o período determinado (Cristalização)
+      if (m1.targetDuration > 0 && m1.cosmicTime >= m1.targetDuration) {
+        m1.cosmicTime = m1.targetDuration;
+        m1.running = false;
+        if (state.mode === 1) renderSidebar();
+        return;
+      }
 
       const pulseMult = m1.chaosPattern === 'pulso' ? (0.55 + 0.9 * Math.max(0, Math.sin(animTime * 3.8))) : 1.0;
 
@@ -2472,6 +2535,394 @@
     }
 
     /* ==========================================================================
+       MODO 4: SIMULADOR GEOGRÁFICO DO UNIVERSO PRINCIPAL (RPG & LIVRO)
+       ========================================================================== */
+    const M4_ERAS = [
+      { id: 0, name: 'Era Primordial', short: 'PRIM', color: '#10b981', fill: 'rgba(16, 185, 129, 0.28)', theme: 'Selvas megafaunais, vulcões e ruínas pré-humanas' },
+      { id: 1, name: 'Era Antiga', short: 'ANTG', color: '#f59e0b', fill: 'rgba(245, 158, 11, 0.28)', theme: 'Impérios de bronze, zigurates e desertos de areia vítrea' },
+      { id: 2, name: 'Era Feudal', short: 'FEUD', color: '#38bdf8', fill: 'rgba(56, 189, 248, 0.28)', theme: 'Cidadelas muradas, estradas de caravana e oficinas arcanas' },
+      { id: 3, name: 'Era Industrial', short: 'INDU', color: '#94a3b8', fill: 'rgba(148, 163, 184, 0.28)', theme: 'Chaminés a vapor, ferrovias cortadas por Suturas e neblina' },
+      { id: 4, name: 'Era Contemporânea', short: 'CONT', color: '#22d3ee', fill: 'rgba(34, 211, 238, 0.28)', theme: 'Metrópoles de concreto, rodovias partidas e torres de rádio' },
+      { id: 5, name: 'Era Futura', short: 'FUTR', color: '#a855f7', fill: 'rgba(168, 85, 247, 0.28)', theme: 'Arcologias silenciosas, espelhos orbitais e tecnologia cristalina' }
+    ];
+
+    const M4_PRESETS = {
+      suave: {
+        name: '1. Dobra Suave (Estável)',
+        desc: 'Força externa fraca sem inversão súbita. Reinos extensos, Suturas raras e baixa incidência de Puros.',
+        duration: 20, forceStrength: 0.35, twistAmount: 0.35, pullbackAmount: 0.15, rigidity: 0.78, flips: []
+      },
+      parafuso: {
+        name: '2. Parafuso + Puxão Reverso',
+        desc: 'Enrosca em espiral à direita e inverte violentamente no meio do período. Gera Estase central, Sifões e Zonas Fantasma.',
+        duration: 24, forceStrength: 0.72, twistAmount: 0.80, pullbackAmount: 0.75, rigidity: 0.54, flips: [0.48]
+      },
+      chicote: {
+        name: '3. Chicote Bipolar Violento',
+        desc: 'Força extrema com 3 inversões bruscas de vetor. Mosaico fragmentado de cidades-ilha coladas e forte dilatação de relógio.',
+        duration: 28, forceStrength: 0.92, twistAmount: 0.88, pullbackAmount: 0.92, rigidity: 0.44, flips: [0.30, 0.56, 0.76]
+      },
+      tormenta: {
+        name: '4. Cataclismo Caótico 5D',
+        desc: 'Compressão + pulso predatório + reversões. Horror cósmico: muitas Fissuras de Puros e fronteiras letais.',
+        duration: 32, forceStrength: 0.96, twistAmount: 0.65, pullbackAmount: 0.85, rigidity: 0.32, flips: [0.25, 0.62]
+      }
+    };
+
+    function resetMode4Geo() {
+      const m4 = state.m4;
+      m4.simTime = 0;
+      m4.running = true;
+      m4.vectorSign = 1;
+      m4.phaseIndex = 0;
+      m4.flipCount = 0;
+      m4.whiplash = 0;
+      m4.cells = [];
+      m4.sutures = [];
+      m4.exportMsg = '';
+
+      for (let r = 0; r < m4.rows; r++) {
+        for (let c = 0; c < m4.cols; c++) {
+          const nx = ((c + 0.5) / m4.cols) * 2 - 1; // -1..1
+          const ny = ((r + 0.5) / m4.rows) * 2 - 1; // -1..1
+          const era = Math.min(5, Math.floor((c / m4.cols) * 6));
+          const colLetter = String.fromCharCode(65 + c);
+          m4.cells.push({
+            idx: r * m4.cols + c,
+            code: `${colLetter}${r + 1}`,
+            c, r,
+            x: nx, y: ny,
+            ox: nx, oy: ny,
+            vx: 0, vy: 0,
+            era,
+            shear: 0,
+            twistAccum: 0,
+            arrowDir: 1,
+            clockRate: 1.0,
+            anomaly: 'normal',
+            screenX: 0, screenY: 0, screenR: 16
+          });
+        }
+      }
+      recomputeMode4Geography();
+    }
+
+    function applyMode4Preset(key) {
+      const p = M4_PRESETS[key];
+      if (!p) return;
+      const m4 = state.m4;
+      m4.preset = key;
+      m4.duration = p.duration;
+      m4.forceStrength = p.forceStrength;
+      m4.twistAmount = p.twistAmount;
+      m4.pullbackAmount = p.pullbackAmount;
+      m4.rigidity = p.rigidity;
+      resetMode4Geo();
+    }
+
+    function triggerMode4Flip() {
+      const m4 = state.m4;
+      m4.vectorSign *= -1;
+      m4.flipCount += 1;
+      m4.whiplash = 1.0;
+      m4.cells.forEach(cell => {
+        const dist = Math.hypot(cell.x, cell.y);
+        const kick = m4.forceStrength * m4.pullbackAmount * (0.4 + dist * 0.75);
+        cell.shear = Math.min(1.6, cell.shear + kick * 0.55);
+        // Puxão para trás ao inverter o parafuso
+        cell.vx += (-cell.x * 0.35 + cell.y * 0.45 * m4.vectorSign) * kick;
+        cell.vy += (-cell.y * 0.35 - cell.x * 0.45 * m4.vectorSign) * kick;
+      });
+    }
+
+    function recomputeMode4Geography() {
+      const m4 = state.m4;
+      m4.sutures = [];
+      const rig = m4.rigidity;
+
+      // Classifica anomalias emergentes por setor com base nas leis físicas acumuladas
+      m4.cells.forEach(cell => {
+        const dist = Math.hypot(cell.x, cell.y);
+        const disp = Math.hypot(cell.x - cell.ox, cell.y - cell.oy);
+        const speed = Math.hypot(cell.vx, cell.vy);
+
+        // Dilatação de relógio (alta compressão central -> lento; cisalhamento periférico -> rápido)
+        const rawClock = 1.0 + (cell.shear - 0.35) * 1.4 - (0.45 - Math.min(0.45, dist)) * 1.3;
+        cell.clockRate = Math.max(0.15, Math.min(5.5, Number(rawClock.toFixed(2))));
+
+        // Seta termodinâmica invertida quando houve inversão sob torção forte
+        cell.arrowDir = (m4.flipCount > 0 && cell.shear > 0.62 && Math.sin(cell.ox * 4 + cell.oy * 3) > -0.1) ? -1 : 1;
+
+        // Anomalia dominante pela hierarquia física
+        if (cell.shear > rig * 1.45 + 0.25) {
+          cell.anomaly = 'puro';
+        } else if (dist < 0.28 && cell.shear > 0.32 && speed < 0.14) {
+          cell.anomaly = 'estase';
+        } else if (m4.flipCount > 0 && disp > 0.42 && cell.shear > 0.48 && (cell.c + cell.r) % 3 === 0) {
+          cell.anomaly = 'fantasma';
+        } else if (cell.arrowDir === -1) {
+          cell.anomaly = 'sifao';
+        } else {
+          cell.anomaly = 'normal';
+        }
+      });
+
+      // Detecta Suturas espaciais entre setores próximos de Eras distantes (|ΔEra| >= 2)
+      const n = m4.cells.length;
+      for (let i = 0; i < n; i++) {
+        const a = m4.cells[i];
+        for (let j = i + 1; j < n; j++) {
+          const b = m4.cells[j];
+          if (Math.abs(a.era - b.era) < 2) continue;
+          const d = Math.hypot(a.x - b.x, a.y - b.y);
+          if (d < 0.26) {
+            m4.sutures.push({ a: i, b: j, deltaEra: Math.abs(a.era - b.era), dist: d });
+          }
+        }
+      }
+    }
+
+    function stepMode4Geo(dt = 0.08) {
+      const m4 = state.m4;
+      if (!m4.cells.length) resetMode4Geo();
+      if (m4.whiplash > 0) m4.whiplash = Math.max(0, m4.whiplash - 0.035);
+      if (!m4.running) return;
+
+      const prevFrac = m4.simTime / m4.duration;
+      m4.simTime = Math.min(m4.duration, m4.simTime + dt);
+      const frac = m4.simTime / m4.duration;
+
+      // Dispara inversões automáticas programadas pelo preset
+      const preset = M4_PRESETS[m4.preset] || M4_PRESETS.parafuso;
+      preset.flips.forEach(fp => {
+        if (prevFrac < fp && frac >= fp) {
+          triggerMode4Flip();
+        }
+      });
+
+      m4.phaseIndex = frac < 0.45 ? 0 : (frac < 0.85 ? 1 : 2);
+      const crystalDamp = m4.phaseIndex === 2 ? Math.max(0.08, 1 - (frac - 0.85) / 0.15) : 1.0;
+
+      const sgn = m4.vectorSign;
+      const f = m4.forceStrength * crystalDamp;
+      const tw = m4.twistAmount * sgn;
+      const pb = m4.pullbackAmount;
+
+      m4.cells.forEach(cell => {
+        const r = Math.hypot(cell.x, cell.y) + 0.08;
+        // Força de torção (parafuso) + puxão radial/reverso
+        const swirlX = -cell.y * tw * f * 0.42;
+        const swirlY = cell.x * tw * f * 0.42;
+        const pullX = (sgn < 0 ? -cell.x * pb * 0.34 : Math.sin(cell.oy * 3.1) * 0.14) * f;
+        const pullY = (sgn < 0 ? -cell.y * pb * 0.34 : Math.cos(cell.ox * 2.7) * 0.14) * f;
+        const chaosWave = m4.preset === 'tormenta' ? Math.sin(m4.simTime * 2.2 + cell.idx) * 0.18 * f : 0;
+
+        cell.vx = (cell.vx + (swirlX + pullX + chaosWave) * dt) * 0.88;
+        cell.vy = (cell.vy + (swirlY + pullY - chaosWave) * dt) * 0.88;
+
+        cell.x = Math.max(-1.08, Math.min(1.08, cell.x + cell.vx * dt * 1.4));
+        cell.y = Math.max(-0.96, Math.min(0.96, cell.y + cell.vy * dt * 1.4));
+
+        const localStrain = (Math.hypot(cell.vx, cell.vy) * 0.45 + Math.abs(tw) * f * 0.12 / r) * dt;
+        cell.shear = Math.min(1.6, cell.shear + localStrain);
+        cell.twistAccum += tw * f * dt;
+      });
+
+      recomputeMode4Geography();
+
+      if (m4.simTime >= m4.duration) {
+        m4.running = false;
+        if (state.mode === 4) renderSidebar();
+      }
+    }
+
+    function fastForwardMode4() {
+      const m4 = state.m4;
+      resetMode4Geo();
+      while (m4.simTime < m4.duration && m4.running) {
+        stepMode4Geo(0.22);
+      }
+      m4.running = false;
+      recomputeMode4Geography();
+      renderSidebar();
+    }
+
+    function getRegionHook(cell, sutureNeighbors) {
+      const era = M4_ERAS[cell.era];
+      if (cell.anomaly === 'puro') {
+        return `Cratera de Fratura em território da ${era.name}: um Puro 5D toca múltiplos dias ao mesmo tempo. Exige um Âncora para atravessar vivo.`;
+      }
+      if (cell.anomaly === 'estase') {
+        return `Bolsão de Estase Natural no olho da inversão: tempo próprio próximo de zero. Ideal como refúgio secreto, prisão eterna ou cofre de artefatos.`;
+      }
+      if (cell.anomaly === 'fantasma') {
+        return `Zona Fantasma formada pelo puxão reverso: ecos de eventos antigos repetem em loop nas ruas da ${era.name}. Atrai Paradoxos.`;
+      }
+      if (cell.anomaly === 'sifao') {
+        return `Enclave de Seta Invertida (Sifão de Recuo): chuva sobe, ferrugem regride e velhos rejuvenescem lentamente. Forte rota comercial de Sifões.`;
+      }
+      if (sutureNeighbors.length > 0) {
+        const other = M4_ERAS[sutureNeighbors[0].era];
+        return `Fronteira de Sutura ativa colando ${era.name} diretamente à ${other.name}. Ponto perfeito para uma cidade-mercado de contrabandistas temporais.`;
+      }
+      if (cell.clockRate < 0.65) {
+        return `Enclave de Dilatação Lenta (${cell.clockRate}×): 1 dia aqui equivale a vários dias fora. Base ideal para facções que observam séculos passarem.`;
+      }
+      if (cell.clockRate > 1.8) {
+        return `Zona Frenética (${cell.clockRate}×): o tempo corre acelerado aqui dentro; gerações inteiras surgem em poucos meses externos.`;
+      }
+      return `Território estável da ${era.name} (${era.theme}). Boa área inicial para base dos jogadores ou cidade natal do livro.`;
+    }
+
+    function buildMode4MarkdownReport() {
+      const m4 = state.m4;
+      const preset = M4_PRESETS[m4.preset];
+      const counts = { estase: 0, sifao: 0, fantasma: 0, puro: 0, normal: 0 };
+      const eraCounts = [0, 0, 0, 0, 0, 0];
+      m4.cells.forEach(c => { counts[c.anomaly]++; eraCounts[c.era]++; });
+      const notable = m4.cells.filter(c => c.anomaly !== 'normal').slice(0, 8);
+
+      return [
+        `# CHRONOS — Relatório Geográfico de Cenário (RPG / Livro)`,
+        `- **Preset / História de Forças:** ${preset.name}`,
+        `- **Período Simulado:** ${m4.simTime.toFixed(1)} / ${m4.duration} ciclos (${m4.flipCount} inversões de vetor)`,
+        `- **Parâmetros Físicos:** Força 5D ${Math.round(m4.forceStrength * 100)}% | Torção ${Math.round(m4.twistAmount * 100)}% | Puxão Reverso ${Math.round(m4.pullbackAmount * 100)}% | Rigidez ${Math.round(m4.rigidity * 100)}%`,
+        ``,
+        `## Distribuição Geográfica`,
+        `- **Suturas (fronteiras entre eras distantes):** ${m4.sutures.length}`,
+        `- **Bolsões de Estase:** ${counts.estase}`,
+        `- **Zonas de Seta Invertida (Sifões):** ${counts.sifao}`,
+        `- **Zonas Fantasma:** ${counts.fantasma}`,
+        `- **Fissuras de Puros 5D:** ${counts.puro}`,
+        `- **Setores Estáveis:** ${counts.normal}`,
+        ``,
+        `## Regiões Notáveis para o Mapa`,
+        ...notable.map(c => `- **Setor ${c.code} (${M4_ERAS[c.era].name})** — Anomalia: \`${c.anomaly.toUpperCase()}\` | Relógio: \`${c.clockRate}×\` | Seta: \`${c.arrowDir > 0 ? 'Direta' : 'Invertida'}\` — ${getRegionHook(c, [])}`)
+      ].join('\n');
+    }
+
+    function renderMode4() {
+      const m4 = state.m4;
+      if (!m4.cells.length) resetMode4Geo();
+      stepMode4Geo(0.085);
+
+      const padX = 56, padY = 82;
+      const mapW = Math.max(240, width - padX * 2);
+      const mapH = Math.max(220, height - padY * 2 - 22);
+      const cx = width * 0.5;
+      const cy = height * 0.52;
+
+      // Fundo tático do mapa
+      ctx.fillStyle = '#060910';
+      ctx.fillRect(0, 0, width, height);
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.06)';
+      ctx.lineWidth = 1;
+      for (let x = padX; x <= width - padX; x += 36) { ctx.beginPath(); ctx.moveTo(x, padY); ctx.lineTo(x, height - padY); ctx.stroke(); }
+      for (let y = padY; y <= height - padY; y += 36) { ctx.beginPath(); ctx.moveTo(padX, y); ctx.lineTo(width - padX, y); ctx.stroke(); }
+
+      // Anel visual do vetor de torção/inversão 5D
+      const vortexR = Math.min(mapW, mapH) * 0.44;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, vortexR, 0, Math.PI * 2);
+      ctx.strokeStyle = m4.vectorSign > 0 ? 'rgba(34, 211, 238, 0.16)' : 'rgba(244, 63, 94, 0.34)';
+      ctx.lineWidth = m4.whiplash > 0 ? 3.5 : 1.5;
+      ctx.setLineDash([8, 6]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Calcula posição em tela de cada setor
+      const baseR = Math.max(10, Math.min(mapW / (m4.cols * 2.2), mapH / (m4.rows * 2.2)));
+      m4.cells.forEach(cell => {
+        cell.screenX = cx + cell.x * (mapW * 0.44);
+        cell.screenY = cy + cell.y * (mapH * 0.44);
+        cell.screenR = baseR;
+      });
+
+      // Desenha Suturas (fronteiras energéticas entre eras distantes coladas)
+      m4.sutures.forEach(s => {
+        const a = m4.cells[s.a], b = m4.cells[s.b];
+        ctx.beginPath();
+        ctx.moveTo(a.screenX, a.screenY);
+        ctx.lineTo(b.screenX, b.screenY);
+        ctx.strokeStyle = s.deltaEra >= 4 ? 'rgba(245, 158, 11, 0.72)' : 'rgba(34, 211, 238, 0.42)';
+        ctx.lineWidth = s.deltaEra >= 4 ? 2.2 : 1.25;
+        ctx.stroke();
+      });
+
+      // Desenha cada setor geográfico (Bloco de Era + Anomalia)
+      m4.cells.forEach(cell => {
+        const era = M4_ERAS[cell.era];
+        const isSel = cell.idx === m4.selectedCell;
+        const r = cell.screenR * (isSel ? 1.26 : 1.0);
+
+        ctx.beginPath();
+        ctx.arc(cell.screenX, cell.screenY, r, 0, Math.PI * 2);
+        ctx.fillStyle = era.fill;
+        ctx.fill();
+        ctx.strokeStyle = isSel ? '#ffffff' : era.color;
+        ctx.lineWidth = isSel ? 2.6 : 1.2;
+        ctx.stroke();
+
+        // Marcador de anomalia física emergente no setor
+        if (cell.anomaly === 'puro') {
+          ctx.beginPath();
+          ctx.arc(cell.screenX, cell.screenY, r * 0.46, 0, Math.PI * 2);
+          ctx.fillStyle = '#f43f5e';
+          ctx.fill();
+        } else if (cell.anomaly === 'estase') {
+          ctx.beginPath();
+          ctx.rect(cell.screenX - r * 0.36, cell.screenY - r * 0.36, r * 0.72, r * 0.72);
+          ctx.fillStyle = '#f59e0b';
+          ctx.fill();
+        } else if (cell.anomaly === 'fantasma') {
+          ctx.beginPath();
+          ctx.arc(cell.screenX, cell.screenY, r * 0.55, 0, Math.PI * 2);
+          ctx.strokeStyle = '#a855f7';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([3, 2]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else if (cell.anomaly === 'sifao') {
+          ctx.font = '700 10px ui-monospace, monospace';
+          ctx.fillStyle = '#10b981';
+          ctx.fillText('↺', cell.screenX - 4, cell.screenY + 3.5);
+        }
+
+        if (isSel) {
+          ctx.font = '700 9.5px ui-monospace, monospace';
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(cell.code, cell.screenX - 8, cell.screenY - r - 5);
+        }
+      });
+
+      // Barra de status superior do mapa no canvas
+      const phaseLabels = ['FASE 1: TORÇÃO INICIAL (PARAFUSO)', 'FASE 2: INVERSÃO / PUXÃO REVERSO', 'FASE 3: CRISTALIZAÇÃO GEOGRÁFICA'];
+      const pct = Math.round((m4.simTime / m4.duration) * 100);
+      ctx.font = '700 11.5px ui-monospace, monospace';
+      ctx.fillStyle = m4.running ? '#22d3ee' : '#10b981';
+      ctx.fillText(
+        `${m4.running ? phaseLabels[m4.phaseIndex] : 'MAPA CRISTALIZADO (PRONTO PARA RPG / LIVRO)'}  //  ${m4.simTime.toFixed(1)}/${m4.duration} CICLOS (${pct}%)  //  VETOR: ${m4.vectorSign > 0 ? 'HORÁRIO →' : '← REVERSO!'}`,
+        padX, padY - 16
+      );
+
+      // Atualiza telemetria rápida no painel lateral
+      const elProg = document.getElementById('m4ProgVal');
+      const elSut = document.getElementById('m4SutVal');
+      const elAnom = document.getElementById('m4AnomVal');
+      if (elProg) elProg.textContent = `${m4.simTime.toFixed(1)} / ${m4.duration} (${pct}%)`;
+      if (elSut) elSut.textContent = `${m4.sutures.length} fronteiras`;
+      if (elAnom) {
+        const puros = m4.cells.filter(c => c.anomaly === 'puro').length;
+        const est = m4.cells.filter(c => c.anomaly === 'estase').length;
+        const fant = m4.cells.filter(c => c.anomaly === 'fantasma').length;
+        const sif = m4.cells.filter(c => c.anomaly === 'sifao').length;
+        elAnom.textContent = `Est:${est} • Sif:${sif} • Fant:${fant} • Puro:${puros}`;
+      }
+    }
+
+    /* ==========================================================================
        PAINEL LATERAL DINÂMICO (MODOS 1, 2 E 3)
        ========================================================================== */
     function renderSidebar() {
@@ -2491,8 +2942,16 @@
             </div>
             <div class="btn-group">
               <button class="btn emerald ${m1.running ? 'active' : ''}" id="btnM1Play">${m1.running ? '❚❚ Pausar' : '▶ Rodar'}</button>
-              <button class="btn amber" id="btnM1Spawn">+ Colapso (Filho)</button>
+              <button class="btn amber" id="btnM1Spawn">+ Colapso</button>
               <button class="btn crimson" id="btnM1Reset">Reset t=0</button>
+            </div>
+            <div class="btn-group">
+              <button class="btn unified ${m1.vectorSign < 0 ? 'active' : ''}" id="btnM1Flip">⇄ Inverter Vetor (${m1.vectorSign > 0 ? 'DIRETO' : 'REVERSO'})</button>
+              <button class="btn ${m1.autoReversal ? 'active' : ''}" id="btnM1AutoFlip">${m1.autoReversal ? '● ' : ''}Auto-Reverso</button>
+            </div>
+            <div class="control-row">
+              <div class="control-label"><span>Período Determinado (0 = ∞)</span><strong id="lblM1Dur">${m1.targetDuration === 0 ? '∞' : m1.targetDuration + ' Gyr'}</strong></div>
+              <input type="range" id="rngM1Dur" min="0" max="60" step="5" value="${m1.targetDuration}" />
             </div>
             <div class="control-row">
               <div class="control-label"><span>Velocidade do Cronômetro</span><strong id="lblM1Spd">${m1.speed.toFixed(1)}×</strong></div>
@@ -2565,6 +3024,12 @@
         document.getElementById('btnM1Play').addEventListener('click', () => { m1.running = !m1.running; renderSidebar(); });
         document.getElementById('btnM1Spawn').addEventListener('click', () => { spawnChildMonolith(m1.selectedNodeId); renderSidebar(); });
         document.getElementById('btnM1Reset').addEventListener('click', () => { resetCosmicTree(); renderSidebar(); });
+        document.getElementById('btnM1Flip').addEventListener('click', () => { triggerM1VectorFlip(); renderSidebar(); });
+        document.getElementById('btnM1AutoFlip').addEventListener('click', () => { m1.autoReversal = !m1.autoReversal; renderSidebar(); });
+        document.getElementById('rngM1Dur').addEventListener('input', e => {
+          m1.targetDuration = Number(e.target.value);
+          document.getElementById('lblM1Dur').textContent = m1.targetDuration === 0 ? '∞' : m1.targetDuration + ' Gyr';
+        });
         document.getElementById('rngM1Spd').addEventListener('input', e => {
           m1.speed = Number(e.target.value) / 10;
           document.getElementById('lblM1Spd').textContent = m1.speed.toFixed(1) + '×';
@@ -2926,6 +3391,140 @@
           });
         }
       }
+
+      else if (state.mode === 4) {
+        const m4 = state.m4;
+        if (!m4.cells.length) resetMode4Geo();
+        const preset = M4_PRESETS[m4.preset];
+        const sel = m4.cells[m4.selectedCell] || m4.cells[0];
+        const selEra = M4_ERAS[sel.era];
+        const sutureNeighbors = m4.sutures
+          .filter(s => s.a === sel.idx || s.b === sel.idx)
+          .map(s => m4.cells[s.a === sel.idx ? s.b : s.a]);
+        const hook = getRegionHook(sel, sutureNeighbors);
+        const pct = Math.round((m4.simTime / m4.duration) * 100);
+        const anomMap = {
+          normal: { label: 'ESTÁVEL', cls: 'tag-cyan' },
+          estase: { label: 'BOLSÃO DE ESTASE', cls: 'tag-amber' },
+          sifao: { label: 'SETA INVERTIDA (SIFÃO)', cls: 'tag-emerald' },
+          fantasma: { label: 'ZONA FANTASMA', cls: 'tag-purple' },
+          puro: { label: 'FISSURA PURO 5D', cls: 'tag-crimson' }
+        };
+        const aInfo = anomMap[sel.anomaly];
+
+        sidebar.innerHTML = `
+          <div class="panel-section">
+            <div class="section-title">
+              <span>Presets de Força 5D (Comparar Mundos)</span>
+              <span class="tag ${m4.running ? 'tag-cyan' : 'tag-emerald'}">${m4.running ? 'SIMULANDO' : 'CRISTALIZADO'}</span>
+            </div>
+            <div class="btn-grid-2">
+              <button class="btn ${m4.preset === 'suave' ? 'active' : ''}" data-m4p="suave">1. Dobra Suave</button>
+              <button class="btn unified ${m4.preset === 'parafuso' ? 'active' : ''}" data-m4p="parafuso">2. Parafuso Reverso</button>
+              <button class="btn amber ${m4.preset === 'chicote' ? 'active' : ''}" data-m4p="chicote">3. Chicote Violento</button>
+              <button class="btn crimson ${m4.preset === 'tormenta' ? 'active' : ''}" data-m4p="tormenta">4. Cataclismo 5D</button>
+            </div>
+            <div class="section-desc">${preset.desc}</div>
+            <div class="btn-group">
+              <button class="btn emerald ${m4.running ? 'active' : ''}" id="btnM4Play">${m4.running ? '❚❚ Pausar' : '▶ Rodar'}</button>
+              <button class="btn amber" id="btnM4Fast">⏭ Cristalizar Já</button>
+              <button class="btn" id="btnM4Reset">Reset t=0</button>
+            </div>
+            <button class="btn crimson ${m4.vectorSign < 0 ? 'active' : ''}" id="btnM4Flip">
+              ⇄ INVERTER VETOR AGORA (${m4.vectorSign > 0 ? 'PARAFUSO DIREITO' : 'PUXÃO REVERSO'})
+            </button>
+          </div>
+
+          <div class="panel-section">
+            <div class="section-title"><span>Variáveis Físicas do Universo Principal</span></div>
+            <div class="control-row">
+              <div class="control-label"><span>Período Determinado (Ciclos)</span><strong id="lblM4Dur">${m4.duration} ciclos</strong></div>
+              <input type="range" id="rngM4Dur" min="8" max="60" step="2" value="${m4.duration}" />
+            </div>
+            <div class="control-row">
+              <div class="control-label"><span>Força Externa 5D (Violência)</span><strong id="lblM4F">${Math.round(m4.forceStrength * 100)}%</strong></div>
+              <input type="range" id="rngM4F" min="10" max="100" value="${Math.round(m4.forceStrength * 100)}" />
+            </div>
+            <div class="control-row">
+              <div class="control-label"><span>Torção (Parafuso)</span><strong id="lblM4Tw">${Math.round(m4.twistAmount * 100)}%</strong></div>
+              <input type="range" id="rngM4Tw" min="0" max="100" value="${Math.round(m4.twistAmount * 100)}" />
+            </div>
+            <div class="control-row">
+              <div class="control-label"><span>Puxão Reverso (Chicote)</span><strong id="lblM4Pb">${Math.round(m4.pullbackAmount * 100)}%</strong></div>
+              <input type="range" id="rngM4Pb" min="0" max="100" value="${Math.round(m4.pullbackAmount * 100)}" />
+            </div>
+            <div class="control-row">
+              <div class="control-label"><span>Rigidez do Monólito</span><strong id="lblM4Rig">${Math.round(m4.rigidity * 100)}%</strong></div>
+              <input type="range" id="rngM4Rig" min="15" max="95" value="${Math.round(m4.rigidity * 100)}" />
+            </div>
+            <div class="telemetry-row"><span>Progresso Temporal:</span><strong id="m4ProgVal">${m4.simTime.toFixed(1)} / ${m4.duration} (${pct}%)</strong></div>
+            <div class="telemetry-row"><span>Suturas Formadas:</span><strong id="m4SutVal">${m4.sutures.length} fronteiras</strong></div>
+            <div class="telemetry-row"><span>Anomalias:</span><strong id="m4AnomVal">—</strong></div>
+          </div>
+
+          <div class="panel-section">
+            <div class="section-title"><span>Ficha de Região (RPG / Livro)</span><span class="tag ${aInfo.cls}">${aInfo.label}</span></div>
+            <div class="inspect-card">
+              <div class="inspect-header">
+                <div class="inspect-title">Setor ${sel.code} — ${selEra.name}</div>
+                <span class="tag tag-cyan">${sel.clockRate}× RELÓGIO</span>
+              </div>
+              <div class="section-desc"><b>Seta Temporal:</b> ${sel.arrowDir > 0 ? 'Direta (Kata → Ana)' : 'Invertida (Sifão de Recuo)'} • <b>Suturas Vizinhas:</b> ${sutureNeighbors.length}</div>
+              <div class="section-desc"><b>Gancho Narrativo:</b> ${hook}</div>
+            </div>
+            <button class="btn emerald" id="btnM4Export">📋 Copiar Relatório do Cenário (Markdown)</button>
+            ${m4.exportMsg ? `<div class="section-desc" style="color:var(--emerald)">${m4.exportMsg}</div>` : ''}
+          </div>
+        `;
+
+        sidebar.querySelectorAll('[data-m4p]').forEach(b => b.addEventListener('click', () => {
+          applyMode4Preset(b.dataset.m4p);
+          renderSidebar();
+        }));
+        document.getElementById('btnM4Play').addEventListener('click', () => {
+          if (m4.simTime >= m4.duration) resetMode4Geo();
+          else m4.running = !m4.running;
+          renderSidebar();
+        });
+        document.getElementById('btnM4Fast').addEventListener('click', fastForwardMode4);
+        document.getElementById('btnM4Reset').addEventListener('click', () => { resetMode4Geo(); renderSidebar(); });
+        document.getElementById('btnM4Flip').addEventListener('click', () => { triggerMode4Flip(); recomputeMode4Geography(); renderSidebar(); });
+
+        document.getElementById('rngM4Dur').addEventListener('input', e => {
+          m4.duration = Number(e.target.value);
+          document.getElementById('lblM4Dur').textContent = m4.duration + ' ciclos';
+        });
+        document.getElementById('rngM4F').addEventListener('input', e => {
+          m4.forceStrength = Number(e.target.value) / 100;
+          document.getElementById('lblM4F').textContent = e.target.value + '%';
+        });
+        document.getElementById('rngM4Tw').addEventListener('input', e => {
+          m4.twistAmount = Number(e.target.value) / 100;
+          document.getElementById('lblM4Tw').textContent = e.target.value + '%';
+        });
+        document.getElementById('rngM4Pb').addEventListener('input', e => {
+          m4.pullbackAmount = Number(e.target.value) / 100;
+          document.getElementById('lblM4Pb').textContent = e.target.value + '%';
+        });
+        document.getElementById('rngM4Rig').addEventListener('input', e => {
+          m4.rigidity = Number(e.target.value) / 100;
+          document.getElementById('lblM4Rig').textContent = e.target.value + '%';
+          recomputeMode4Geography();
+        });
+        document.getElementById('btnM4Export').addEventListener('click', () => {
+          const md = buildMode4MarkdownReport();
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(md).then(() => {
+              m4.exportMsg = '✓ Relatório Markdown copiado para a área de transferência!';
+              renderSidebar();
+            }).catch(() => {
+              window.prompt('Copie o relatório Markdown abaixo:', md);
+            });
+          } else {
+            window.prompt('Copie o relatório Markdown abaixo:', md);
+          }
+        });
+      }
     }
 
     /* ==========================================================================
@@ -2935,9 +3534,10 @@
       state.mode = m;
       document.querySelectorAll('.nav-tab').forEach(t => t.classList.toggle('active', Number(t.dataset.mode) === m));
       const meta = {
-        1: ['MODO 1 // BULK 5D & ÁRVORE DE MONÓLITOS', 'Arraste para girar 3D • Scroll para zoom • Clique nos nós para inspecionar'],
-        2: ['MODO 2 // TOPOLOGIAS 4D & GEOMETRIAS UNIFICADAS', 'Arraste para girar 3D • Use "Rotação no Eixo W" para deformar em 4D ao vivo'],
-        3: ['MODO 3 // SIMULADOR DE LINHA DE MUNDO & PODERES', 'Teste Cronologista, Sifão, Âncora e Fantasma com telemetria em tempo real']
+        1: ['MODO 1 // BULK 5D & ÁRVORE DE MONÓLITOS', 'Arraste para girar 3D • Scroll/Pinça para zoom • Clique nos Monólitos ou inverta o vetor 5D'],
+        2: ['MODO 2 // TOPOLOGIAS 4D & GEOMETRIAS UNIFICADAS', 'Arraste para girar 3D • Use "Rotação no Eixo W" e "Corte Transversal 3D" ao vivo'],
+        3: ['MODO 3 // SIMULADOR DE LINHA DE MUNDO & PODERES', 'Teste Cronologista, Sifão, Âncora e Fantasma com telemetria em tempo real'],
+        4: ['MODO 4 // GEOGRAFIA & CENÁRIO DO UNIVERSO PRINCIPAL (RPG / LIVRO)', 'Simule forças 5D por período determinado • Clique em qualquer setor do mapa para ver sua Ficha de RPG']
       };
       hudModeLabel.textContent = meta[m][0];
       hudHint.textContent = meta[m][1];
@@ -2989,7 +3589,7 @@
       activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       if (activePointers.size === 2) {
-        if (state.mode !== 3) {
+        if (state.mode === 1 || state.mode === 2) {
           const dist = getPinchDistance();
           if (cam.pinchDist > 0 && dist > 0) {
             const ratio = dist / cam.pinchDist;
@@ -3006,7 +3606,7 @@
       cam.dragDist += Math.hypot(dx, dy);
       cam.lastX = e.clientX;
       cam.lastY = e.clientY;
-      if (state.mode !== 3) {
+      if (state.mode === 1 || state.mode === 2) {
         cam.targetRotY += dx * 0.0075;
         cam.targetRotX = Math.max(-1.35, Math.min(1.35, cam.targetRotX + dy * 0.0075));
       }
@@ -3035,6 +3635,19 @@
             break;
           }
         }
+      } else if (wasClick && state.mode === 4) {
+        const rect = canvas.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        let bestIdx = -1, bestDist = 34;
+        for (const cell of state.m4.cells) {
+          const d = Math.hypot(mx - cell.screenX, my - cell.screenY);
+          if (d < bestDist) { bestDist = d; bestIdx = cell.idx; }
+        }
+        if (bestIdx >= 0) {
+          state.m4.selectedCell = bestIdx;
+          renderSidebar();
+        }
       }
     }
 
@@ -3042,7 +3655,7 @@
     canvas.addEventListener('pointercancel', e => handlePointerEnd(e, false));
 
     canvas.addEventListener('wheel', e => {
-      if (state.mode === 3) return;
+      if (state.mode !== 1 && state.mode !== 2) return;
       e.preventDefault();
       cam.targetZoom = Math.max(0.55, Math.min(2.3, cam.targetZoom - e.deltaY * 0.001));
     }, { passive: false });
@@ -3060,7 +3673,7 @@
 
     function animate() {
       animTime += 0.016;
-      if (autoSpin && !cam.isDragging && state.mode !== 3) {
+      if (autoSpin && !cam.isDragging && (state.mode === 1 || state.mode === 2)) {
         cam.targetRotY += 0.0032;
       }
       cam.rotX += (cam.targetRotX - cam.rotX) * 0.12;
@@ -3071,7 +3684,8 @@
 
       if (state.mode === 1) renderMode1();
       else if (state.mode === 2) renderMode2();
-      else renderMode3();
+      else if (state.mode === 3) renderMode3();
+      else renderMode4();
 
       requestAnimationFrame(animate);
     }
@@ -3079,6 +3693,7 @@
     window.onload = () => {
       resizeCanvas();
       resetCosmicTree();
+      resetMode4Geo();
       setMode(2); // Inicia diretamente no Modo 2 com Superfície de Boy 4D ativa
       animate();
     };
